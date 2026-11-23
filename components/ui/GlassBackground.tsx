@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { memo, useEffect, useRef } from "react";
 import { AdditiveBlending, AmbientLight, BufferAttribute, BufferGeometry, Clock, DirectionalLight, Mesh, PerspectiveCamera, PlaneGeometry, Points, RepeatWrapping, Scene, ShaderMaterial, TextureLoader, Vector2, WebGLRenderer, type Material, type Object3D, type Texture } from "three"; // PERF: Named Three.js imports avoid namespace retention in this glass WebGL background.
@@ -181,6 +181,8 @@ function GlassBackgroundComponent({ className = "" }: { className?: string }) {
     const container = containerRef.current;
     // PERF: Guard async WebGL setup and RAF rendering after unmount.
     mountedRef.current = true;
+    // A11Y: reduced motion gets one still frame of the glass backdrop instead of a render loop.
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let width = container.clientWidth;
     let height = container.clientHeight;
     const isMobile = window.innerWidth < 768;
@@ -339,11 +341,11 @@ function GlassBackgroundComponent({ className = "" }: { className?: string }) {
         rafIdRef.current = null;
         return;
       }
-      rafIdRef.current = requestAnimationFrame(render);
-      if (frameTime - lastRenderTime < minFrameMs) return; // PERF: Skip expensive composer renders between throttled background frames.
+      rafIdRef.current = reducedMotion ? null : requestAnimationFrame(render);
+      if (!reducedMotion && frameTime - lastRenderTime < minFrameMs) return; // PERF: Skip expensive composer renders between throttled background frames.
       // PERF: Freeze this ambient backdrop while the page is scrolling — the composer render is
       // the About section's dominant GPU cost and its slow motion is invisible mid-scroll.
-      if (document.documentElement.classList.contains("is-scrolling")) return;
+      if (!reducedMotion && document.documentElement.classList.contains("is-scrolling")) return;
       lastRenderTime = frameTime;
       const time = clock.getElapsedTime();
       mouse.lerp(targetMouse, 0.05);
@@ -419,6 +421,8 @@ function GlassBackgroundComponent({ className = "" }: { className?: string }) {
         renderer.setSize(width, height);
         if (composer) composer.setSize(width, height);
         if (glassPass) glassPass.uniforms.uResolution.value.set(width, height);
+        // Resizing clears the canvas; the reduced-motion still frame has no loop to repaint it.
+        if (reducedMotion) startRender();
       }, 150);
     });
 

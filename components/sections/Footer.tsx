@@ -55,7 +55,7 @@ export function Footer() {
               href={href}
               aria-label={label}
               {...(download ? { download } : { target: "_blank", rel: "noopener noreferrer" })}
-              className="flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-full border border-cyan-100/[0.14] text-white/50 transition-all duration-200 hover:border-cyan-300/40 hover:text-white/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30"
+              className="flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-full border border-cyan-100/[0.14] text-white/50 transition-colors duration-200 hover:border-cyan-300/40 hover:text-white/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30"
             >
               <Icon size={16} strokeWidth={1.6} className="sm:size-3.5" />
             </a>

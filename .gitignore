@@ -48,3 +48,6 @@ next-env.d.ts
 Kimi_Agent_*/
 # Note: public/moon-walk/ (the contact-section video + poster) is intentionally
 # tracked so it deploys to Vercel. The large 4K source originals were deleted.
+
+# Scraped reference-site assets and OS desktop artifacts (not part of the site)
+/activetheory-dump/

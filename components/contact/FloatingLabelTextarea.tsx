@@ -80,7 +80,7 @@ export function FloatingLabelTextarea({ name, label, register, rules, error, val
       <div ref={mirrorRef} className="invisible absolute left-0 top-0 -z-10 min-h-[104px] max-h-[152px] w-full whitespace-pre-wrap break-words rounded-xl px-4 pb-7 pt-6 text-[16px] sm:text-[0.85rem] leading-5" aria-hidden="true" />
       <label
         htmlFor={name}
-        className="pointer-events-none absolute left-4 transition-all duration-200 ease-out"
+        className="pointer-events-none absolute left-4 transition-[top,transform,font-size,letter-spacing,color] duration-200 ease-out"
         style={{
           top: active ? 9 : 22,
           transform: active ? "none" : "translateY(-50%)",

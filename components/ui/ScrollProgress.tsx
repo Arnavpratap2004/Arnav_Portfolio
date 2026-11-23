@@ -29,6 +29,12 @@ export const ScrollProgress = () => {
         };
 
         const scheduleDimensionRefresh = () => {
+            // While the intro loader is up it rewrites its % readout via textContent — a childList
+            // mutation — dozens of times per second. Measuring scrollHeight for each one forces a
+            // reflow during hydration, the scarcest the main thread ever is. The document height
+            // cannot be settling then anyway: body is overflow:hidden, and the loader's own
+            // unmount fires one final mutation after the class drops, which re-measures for real.
+            if (document.body.classList.contains("portfolio-loader-active")) return;
             if (dimensionsRafRef.current !== null) return;
             dimensionsRafRef.current = window.requestAnimationFrame(() => {
                 dimensionsRafRef.current = null;

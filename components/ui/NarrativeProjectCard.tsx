@@ -347,7 +347,7 @@ export const NarrativeProjectCard = ({
                                 "bg-gradient-to-r from-teal-600 to-cyan-600 text-white",
                                 "overflow-hidden group/btn",
                                 "transition-[transform,box-shadow] duration-300",
-                                "hover:shadow-lg hover:shadow-teal-500/30 hover:scale-105",
+                                "hover:shadow-lg hover:shadow-teal-500/30 hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40",
                             )}
                             onClick={(e) => e.stopPropagation()}
                         >
@@ -367,7 +367,7 @@ export const NarrativeProjectCard = ({
                                     "inline-flex items-center justify-center gap-2 px-5 py-2 min-h-11 md:min-h-0 rounded-full text-sm font-semibold",
                                     "border border-white/20 text-white bg-white/5",
                                     "transition-[transform,border-color,background-color] duration-300",
-                                    "hover:border-teal-500/50 hover:bg-white/10 hover:scale-105",
+                                    "hover:border-teal-500/50 hover:bg-white/10 hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40",
                                 )}
                                 onClick={(e) => e.stopPropagation()}
                             >

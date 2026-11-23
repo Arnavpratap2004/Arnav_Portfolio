@@ -323,7 +323,7 @@ export function Hero() {
             <a
               href="#projects"
               data-cursor="hover"
-              className="group relative inline-flex flex-1 sm:flex-none items-center justify-center whitespace-nowrap px-4 sm:px-8 py-3.5 rounded-full text-[#FAFAFA] text-[13px] sm:text-sm font-inter font-medium tracking-[0.04em] sm:tracking-[0.06em] backdrop-glass transition-all duration-300 hover:-translate-y-[3px]"
+              className="group relative inline-flex flex-1 sm:flex-none items-center justify-center whitespace-nowrap px-4 sm:px-8 py-3.5 rounded-full text-[#FAFAFA] text-[13px] sm:text-sm font-inter font-medium tracking-[0.04em] sm:tracking-[0.06em] backdrop-glass transition-[transform,border-color,box-shadow] duration-300 hover:-translate-y-[3px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/60"
               style={{
                 background: 'rgba(255, 255, 255, 0.06)',
                 border: '1px solid rgba(255, 255, 255, 0.15)',
@@ -344,7 +344,7 @@ export function Hero() {
             <a
               href="#contact"
               data-cursor="hover"
-              className="inline-flex flex-1 sm:flex-none items-center justify-center whitespace-nowrap px-4 sm:px-8 py-3.5 rounded-full text-[#FAFAFA] text-[13px] sm:text-sm font-inter font-medium tracking-[0.04em] sm:tracking-[0.06em] transition-all duration-300 hover:-translate-y-[3px]"
+              className="inline-flex flex-1 sm:flex-none items-center justify-center whitespace-nowrap px-4 sm:px-8 py-3.5 rounded-full text-[#FAFAFA] text-[13px] sm:text-sm font-inter font-medium tracking-[0.04em] sm:tracking-[0.06em] transition-[transform,filter] duration-300 hover:-translate-y-[3px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/60"
               style={{
                 background: 'linear-gradient(135deg, #6B48FF 0%, #9B70FF 100%)',
                 transitionTimingFunction: 'cubic-bezier(0.16, 1, 0.3, 1)',
@@ -380,7 +380,7 @@ export function Hero() {
                 {...(href.startsWith('mailto:')
                   ? {}
                   : { target: '_blank', rel: 'noopener noreferrer' })}
-                className="group relative flex h-12 w-12 items-center justify-center rounded-full transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_10px_30px_rgba(107,72,255,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+                className="group relative flex h-12 w-12 items-center justify-center rounded-full transition-[transform,box-shadow] duration-300 hover:-translate-y-1 hover:shadow-[0_10px_30px_rgba(107,72,255,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
               >
                 <span
                   aria-hidden="true"
@@ -395,7 +395,7 @@ export function Hero() {
                   strokeWidth={1.6}
                   className="relative z-10 text-white/70 transition-colors duration-300 group-hover:text-white"
                 />
-                <span className="pointer-events-none absolute top-full left-1/2 mt-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-white/10 bg-[#0A0E17]/90 px-2 py-0.5 text-[10px] tracking-[0.12em] text-white/70 opacity-0 transition-all duration-300 group-hover:mt-3 group-hover:opacity-100">
+                <span className="pointer-events-none absolute top-full left-1/2 mt-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-white/10 bg-[#0A0E17]/90 px-2 py-0.5 text-[10px] tracking-[0.12em] text-white/70 opacity-0 transition-[opacity,transform] duration-300 group-hover:translate-y-1 group-hover:opacity-100">
                   {label}
                 </span>
               </a>

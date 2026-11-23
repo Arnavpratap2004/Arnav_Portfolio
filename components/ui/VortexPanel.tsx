@@ -135,7 +135,7 @@ export const VortexPanel = React.memo(function VortexPanel({
                     fill
                     sizes="(max-width: 767px) 80vw, 560px"
                     priority={priority}
-                    className="object-cover opacity-[0.92] transition-transform duration-[900ms] ease-out group-hover:scale-[1.04]"
+                    className="object-cover opacity-[0.92] transition-transform [transition-duration:900ms] ease-out group-hover:scale-[1.04]"
                 />
 
                 {/* Legibility wash, heaviest at the bottom where the title sits. */}
@@ -161,7 +161,7 @@ export const VortexPanel = React.memo(function VortexPanel({
                         {title}
                     </h3>
 
-                    <div className="max-h-0 overflow-hidden opacity-0 transition-all duration-500 ease-out group-hover:max-h-52 group-hover:opacity-100 group-focus-visible:max-h-52 group-focus-visible:opacity-100">
+                    <div className="max-h-0 overflow-hidden opacity-0 transition-[max-height,opacity] duration-500 ease-out group-hover:max-h-52 group-hover:opacity-100 group-focus-visible:max-h-52 group-focus-visible:opacity-100">
                         <div className="mt-3 flex flex-wrap gap-1.5">
                             {techStack.map((tech) => (
                                 <span key={tech} className="rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-medium text-neutral-200 ring-1 ring-inset ring-white/10">

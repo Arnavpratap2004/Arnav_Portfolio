@@ -69,7 +69,7 @@ export function FloatingLabelInput({ name, label, register, rules, error, type =
       />
       <label
         htmlFor={name}
-        className="pointer-events-none absolute left-4 transition-all duration-200 ease-out"
+        className="pointer-events-none absolute left-4 transition-[top,transform,font-size,letter-spacing,color] duration-200 ease-out"
         style={{
           top: active ? 6 : "50%",
           transform: active ? "none" : "translateY(-50%)",

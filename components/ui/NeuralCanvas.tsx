@@ -29,6 +29,8 @@ function NeuralCanvasComponent() {
 
     // PERF: Guard the canvas RAF after unmount.
     mountedRef.current = true;
+    // A11Y: reduced motion gets one still frame of the field instead of a drifting loop.
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const isMobile = window.innerWidth < 768;
     // PERF: Adaptive particle budget based on device capability.
@@ -139,16 +141,16 @@ function NeuralCanvasComponent() {
         animFrameRef.current = null;
         return;
       }
-      animFrameRef.current = requestAnimationFrame(animate);
+      animFrameRef.current = reducedMotion ? null : requestAnimationFrame(animate);
 
       // PERF: 30fps cap — skip raster work on in-between frames so scroll/compositing gets the headroom.
-      if (frameTime - lastFrameTime < FRAME_INTERVAL_MS - 1) return;
+      if (!reducedMotion && frameTime - lastFrameTime < FRAME_INTERVAL_MS - 1) return;
       // PERF: Freeze the ambient drift while the page is scrolling — its motion is invisible
       // mid-scroll and every skipped raster+composite goes straight to scroll smoothness.
-      if (document.documentElement.classList.contains('is-scrolling')) return;
+      if (!reducedMotion && document.documentElement.classList.contains('is-scrolling')) return;
       // Same reasoning during the intro: this canvas sits behind a fully opaque loader, so
       // drawing it only steals frames from the loader animation the visitor is actually watching.
-      if (document.body.classList.contains('portfolio-loader-active')) return;
+      if (!reducedMotion && document.body.classList.contains('portfolio-loader-active')) return;
       lastFrameTime = frameTime;
 
       const time = performance.now() - startTimeRef.current;
@@ -245,7 +247,11 @@ function NeuralCanvasComponent() {
 
     const handleResize = () => {
       if (resizeTimeout) clearTimeout(resizeTimeout);
-      resizeTimeout = setTimeout(resize, 150);
+      resizeTimeout = setTimeout(() => {
+        resize();
+        // Resizing clears the canvas; the reduced-motion still frame has no loop to repaint it.
+        if (reducedMotion) startAnimation();
+      }, 150);
     };
     window.addEventListener('resize', handleResize, { passive: true });
 

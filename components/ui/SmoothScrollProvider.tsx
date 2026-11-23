@@ -56,9 +56,12 @@ export const SmoothScrollProvider = ({
   useEffect(() => {
     let startPromise: Promise<LenisInstance | null> | null = null;
     mountedRef.current = true;
+    // A11Y: reduced motion keeps native scrolling: no eased wheel smoothing and no Lenis RAF loop.
+    const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 
     const startLenis = (): Promise<LenisInstance | null> => {
       if (!mountedRef.current) return Promise.resolve(null);
+      if (reducedMotionQuery.matches) return Promise.resolve(null);
       if (lenisRef.current) return Promise.resolve(lenisRef.current);
       if (startPromise) return startPromise;
 
@@ -108,7 +111,7 @@ export const SmoothScrollProvider = ({
         if (lenis) {
           lenis.scrollTo(target, { duration: 1.05, offset: -12 });
         } else {
-          target.scrollIntoView({ behavior: "smooth", block: "start" });
+          target.scrollIntoView({ behavior: reducedMotionQuery.matches ? "auto" : "smooth", block: "start" });
         }
       });
     };
@@ -118,6 +121,28 @@ export const SmoothScrollProvider = ({
 
       const origin = event.target;
       if (!(origin instanceof Element)) return;
+
+      // Same-page path links (the nav's "Home" item and the monogram both href="/"):
+      // on a one-page site a Next <Link> to the current route is a same-route navigation
+      // that does not reliably scroll back to top — and it certainly does not ride the
+      // eased scroll every other nav action uses. Intercept it and ease to the top.
+      if (!origin.closest("a[href^='#']")) {
+        const pathAnchor = origin.closest<HTMLAnchorElement>("a[href='/']");
+        if (pathAnchor && window.location.pathname === "/") {
+          event.preventDefault();
+          history.pushState(null, '', window.location.pathname);
+          void startLenis().then((lenis) => {
+            if (!mountedRef.current) return;
+            if (lenis) {
+              lenis.scrollTo(0, { duration: 1.05 });
+            } else {
+              window.scrollTo({ top: 0, behavior: reducedMotionQuery.matches ? 'auto' : 'smooth' });
+            }
+          });
+        }
+        return;
+      }
+
       const anchor = origin.closest<HTMLAnchorElement>("a[href^='#']");
       if (!anchor) return;
 

@@ -50,12 +50,12 @@ export const AnimatedTimeline = ({ items, className }: AnimatedTimelineProps) =>
                 <div className={cn(
                     "relative px-6 py-2 md:px-8 md:py-3 rounded-full border border-white/10",
                     "bg-gradient-to-b from-white/[0.08] to-transparent",
-                    "shadow-[0_0_30px_rgba(168,85,247,0.2)] transition-all duration-500 overflow-hidden"
+                    "shadow-[0_0_30px_rgba(168,85,247,0.2)] overflow-hidden"
                 )}>
                     {/* Now that the pill genuinely floats over the cards, the underlay has to be
                         near-opaque or the card text reads straight through it while scrolling. */}
                     <div className="absolute inset-0 bg-[#06090F]/92 rounded-full z-0" />
-                    <span className="relative z-10 text-xl md:text-2xl font-extrabold bg-gradient-to-r from-purple-300 via-fuchsia-300 to-pink-300 bg-clip-text text-transparent tracking-[0.15em] transition-all drop-shadow-[0_0_15px_rgba(216,180,254,0.4)]">
+                    <span className="relative z-10 text-xl md:text-2xl font-extrabold bg-gradient-to-r from-purple-300 via-fuchsia-300 to-pink-300 bg-clip-text text-transparent tracking-[0.15em] drop-shadow-[0_0_15px_rgba(216,180,254,0.4)]">
                         {currentYear}
                     </span>
                 </div>
@@ -298,7 +298,7 @@ export const TimelineStyles = () => (
         .keyword-highlight {
             font-weight: 600;
             color: #d8b4fe; /* Purple 300 */
-            transition: all 0.3s ease;
+            transition: color 0.3s ease, text-shadow 0.3s ease;
         }
         .keyword-highlight.active {
             color: #f0abfc; /* Fuchsia 300 */

@@ -1,6 +1,6 @@
-﻿"use client";
+"use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { m } from "framer-motion";
 import { IconBrain, IconCloud, IconCode, IconDatabase, IconTerminal2, IconTool } from "@tabler/icons-react";
 import { AnimatedSkillGrid } from "@/components/ui/AnimatedSkillGrid";
@@ -113,18 +113,31 @@ const TOTAL_TECHNOLOGIES = skillCategories.reduce((sum, category) => sum + categ
 function StatCounter({ value, suffix = "", label }: { value: number; suffix?: string; label: string }) {
   const [display, setDisplay] = useState(0);
   const startedRef = useRef(false);
+  const rafRef = useRef<number | null>(null);
+
+  // Cancel a count-up still in flight if the chip unmounts mid-animation.
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
 
   const start = () => {
     if (startedRef.current) return;
     startedRef.current = true;
+    // Reduced motion: show the final figure straight away instead of counting up.
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setDisplay(value);
+      return;
+    }
     const t0 = performance.now();
     const duration = 1000;
     const tick = (now: number) => {
       const progress = Math.min(1, (now - t0) / duration);
       setDisplay(Math.round(value * (1 - Math.pow(1 - progress, 3))));
-      if (progress < 1) requestAnimationFrame(tick);
+      rafRef.current = progress < 1 ? requestAnimationFrame(tick) : null;
     };
-    requestAnimationFrame(tick);
+    rafRef.current = requestAnimationFrame(tick);
   };
 
   return (

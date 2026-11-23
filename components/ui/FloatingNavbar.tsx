@@ -56,7 +56,7 @@ export const FloatingNav = ({
         });
 
         // Use IntersectionObserver for "Home" state instead of scroll listener
-        // Fires only on hero enter/exit â€” zero cost during scroll
+        // Fires only on hero enter/exit — zero cost during scroll
         const heroElement = document.querySelector('section');
         let heroObserver: IntersectionObserver | null = null;
         if (heroElement) {
@@ -108,6 +108,9 @@ export const FloatingNav = ({
                     ease: [0.16, 1, 0.3, 1],
                 }}
                 style={{ willChange: "transform, opacity" }}
+                // A11Y: while the bar is slid off-screen it is invisible, so its links must not take
+                // keyboard focus or be announced. inert removes the whole subtree until it slides back in.
+                inert={!visible}
                 className={cn(
                     // True glass: translucent navy + backdrop blur/saturate (small fixed strip, so the
                     // per-frame filter cost is bounded — same tradeoff as the footer's backdrop-blur-xl).
@@ -125,7 +128,7 @@ export const FloatingNav = ({
                 <Link
                     href="/"
                     aria-label="Back to top"
-                    className="hidden sm:flex items-center pl-0.5 pr-1.5"
+                    className="hidden sm:flex items-center pl-0.5 pr-1.5 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
                 >
                     <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#6B48FF] to-[#D896FF] text-[12px] font-extrabold tracking-tight text-white shadow-[0_0_16px_rgba(107,72,255,0.45)] transition-shadow duration-300 hover:shadow-[0_0_24px_rgba(107,72,255,0.7)]">
                         AP
@@ -142,7 +145,7 @@ export const FloatingNav = ({
                             aria-label={navItem.name}
                             title={navItem.name}
                             className={cn(
-                                "relative items-center justify-center flex rounded-full min-h-[42px] min-w-[42px] px-1 sm:min-h-0 sm:min-w-0 sm:px-4 py-2 transition-colors duration-200",
+                                "relative items-center justify-center flex rounded-full min-h-[42px] min-w-[42px] px-1 sm:min-h-0 sm:min-w-0 sm:px-4 py-2 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40",
                                 isActive
                                     ? "text-white"
                                     : "text-neutral-400 hover:text-white hover:bg-white/[0.05]"
@@ -174,7 +177,7 @@ export const FloatingNav = ({
                     href="/Arnav_Resume.pdf"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="group relative inline-flex min-h-[42px] items-center text-xs sm:text-sm font-medium px-2.5 sm:min-h-0 sm:px-5 py-2 sm:py-2.5 rounded-full transition-transform duration-300 ease-out hover:scale-[1.03] active:scale-[0.98]"
+                    className="group relative inline-flex min-h-[42px] items-center text-xs sm:text-sm font-medium px-2.5 sm:min-h-0 sm:px-5 py-2 sm:py-2.5 rounded-full transition-transform duration-300 ease-out hover:scale-[1.03] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
                     title="View my resume"
                 >
                     {/* Gradient border background — the site's signature purple ramp */}

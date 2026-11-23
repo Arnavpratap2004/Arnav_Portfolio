@@ -71,7 +71,7 @@ export function SubmitButton({ state, onAutoReset }: SubmitButtonProps) {
       className={"send-btn group relative flex w-full cursor-pointer items-center justify-center gap-2.5 overflow-hidden rounded-[14px] border-0 px-6 py-[13px] text-[0.92rem] font-bold tracking-[0.02em] text-white transition-[transform,box-shadow,filter] duration-200 hover:-translate-y-0.5 hover:brightness-110 active:translate-y-0 disabled:cursor-not-allowed " + (isError ? "shake" : "")}
       style={{ background, boxShadow, opacity: isLoading ? 0.78 : 1 }}
     >
-      <span className="send-shimmer pointer-events-none absolute inset-0 translate-x-[-100%] bg-[linear-gradient(105deg,transparent_40%,rgba(255,255,255,0.20)_50%,transparent_60%)] transition-transform duration-0 ease-linear group-hover:translate-x-full group-hover:duration-[550ms]" />
+      <span className="send-shimmer pointer-events-none absolute inset-0 translate-x-[-100%] bg-[linear-gradient(105deg,transparent_40%,rgba(255,255,255,0.20)_50%,transparent_60%)] transition-transform duration-0 ease-linear group-hover:translate-x-full group-hover:[transition-duration:550ms]" />
 
       {particles.map((particle) => (
         <m.span

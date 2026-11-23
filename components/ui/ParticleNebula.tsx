@@ -17,6 +17,8 @@ function ParticleNebulaComponent() {
 
     // PERF: Guard the WebGL animation loop against post-unmount callbacks.
     mountedRef.current = true;
+    // A11Y: reduced motion keeps the warm-up frame as a still image instead of a rotation loop.
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const isMobile = window.innerWidth < 768;
     const isLowEnd = navigator.hardwareConcurrency !== undefined && navigator.hardwareConcurrency < 4;
@@ -228,6 +230,8 @@ function ParticleNebulaComponent() {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
+      // Resizing clears the canvas; the reduced-motion still frame has no loop to repaint it.
+      if (reducedMotion) renderer.render(scene, camera);
     };
 
     const onWindowResize = () => {
@@ -269,7 +273,9 @@ function ParticleNebulaComponent() {
 
     const setVisible = (visible: boolean) => {
       isVisible = visible;
-      renderer.setAnimationLoop(visible ? animate : null);
+      // Reduced motion has no loop, so repaint the still frame whenever the nebula comes into view.
+      if (visible && reducedMotion) renderer.render(scene, camera);
+      renderer.setAnimationLoop(visible && !reducedMotion ? animate : null);
     };
 
     // PERF: One warm-up render before the visibility gate — compiles both particle shader
