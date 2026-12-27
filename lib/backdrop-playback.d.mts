@@ -1,0 +1,1 @@
+export function syncBackdrop(video: Pick<HTMLVideoElement, 'play'|'pause'|'paused'>, state:{visible:boolean;hidden:boolean;still:boolean;save:boolean;ready:boolean}, onFailed:()=>void): 'poster'|'running'|'requested';

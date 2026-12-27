@@ -163,22 +163,51 @@
   /* Content visibility for off-screen optimization */
   .lazy-section {
     content-visibility: auto;
-    contain-intrinsic-size: 0 100vh; /* PERF: Reserve viewport-scale space so skipped sections do not revise scroll geometry late. */
+    contain-intrinsic-size: 0 100vh; /* Fallback for engines without remembered intrinsic dimensions. */
+    contain-intrinsic-height: auto 100vh; /* Keep the last measured chapter height after it leaves the viewport. */
   }
 
   .lazy-section-projects {
-    contain-intrinsic-size: 0 400vh; /* PERF: Match the Projects sticky-scroll height while it is skipped off-screen. */
+    contain-intrinsic-size: 0 400vh;
+    contain-intrinsic-height: auto 400vh; /* Reserve the authored sticky-scene height before first layout. */
   }
 
-  /* Phones use a normal stacked project archive instead of the desktop 400vh sticky sequence.
-     Override the lazy placeholder too, otherwise the unmounted section creates several screens
-     of blank space before its chunk is ready. */
-  @media (max-width: 767px) {
-    .lazy-section-projects {
-      min-height: var(--mobile-min-height, 100vh) !important;
-      contain-intrinsic-size: 0 100vh;
+  /* Match the finite native phone orbit before its lazy chunk has mounted.
+     Once mounted the content itself controls the actual section height. */
+  @media (max-width: 767px), (hover: none) and (pointer: coarse) {
+    .lazy-section-projects[data-chapter-admitted="false"] {
+      min-height: var(--mobile-min-height, 360svh) !important;
+      contain-intrinsic-size: 0 360svh;
+      contain-intrinsic-height: auto 360svh;
+    }
+    .lazy-section-projects:has([data-chapter-loading]) {
+      min-height: 360svh;
+    }
+    .lazy-section-projects[data-chapter-admitted="true"] {
+      contain-intrinsic-size: 0 360svh;
+      contain-intrinsic-height: auto 360svh;
     }
   }
+  @media (prefers-reduced-motion: reduce), (max-width: 767px) and (max-height: 500px), (hover: none) and (pointer: coarse) and (max-height: 500px), (min-width: 768px) and (max-height: 420px) {
+    .lazy-section-projects[data-chapter-admitted="false"] {
+      min-height: 100svh !important;
+      contain-intrinsic-size: 0 100svh;
+      contain-intrinsic-height: auto 100svh;
+    }
+    .lazy-section-projects:has([data-chapter-loading]) {
+      min-height: 100svh;
+    }
+    .lazy-section-projects[data-chapter-admitted="true"] {
+      contain-intrinsic-size: 0 100svh;
+      contain-intrinsic-height: auto 100svh;
+    }
+  }
+
+  /* Only an active, explicitly selected anchor owns scroll position. Measure the
+     needed chapters now rather than waiting for idle content-visibility promotion.
+     On interruption the native browser immediately regains normal anchoring. */
+  html.portfolio-anchor-journey { overflow-anchor: none; }
+  .lazy-section[data-anchor-layout] { content-visibility: visible; }
 
   /* Paint isolation for project cards — repaint on hover won't propagate */
   .project-card-container {
@@ -389,6 +418,25 @@ body.portfolio-loader-active .cursor-blink {
   animation-play-state: paused;
 }
 
+/* Ambient decoration is paused when its chapter is outside view, the tab
+   is hidden, or the visitor requests reduced motion/data. Retain the exact
+   glass surfaces and finite entrance/click feedback; do not globally freeze
+   all animations. Invisible social rings animate only on actual interaction. */
+[data-portfolio-ambient="idle"] :is(.shard-rotate,.hero-chip-float,.hero-chip-float-delayed,.hero-orbit,.social-ring,.hero-scroll-dot,.cursor-blink,.animate-ping,.portal-dot,.info-card,.form-card,.status-dot,.status-ring) {
+  animation-play-state: paused !important;
+}
+[data-portfolio-ambient="active"] .group:not(:hover):not(:focus-within) .social-ring {
+  animation-play-state: paused;
+}
+body.portfolio-loader-active .hero-scroll-dot,
+body.portfolio-loader-active .shard-rotate,
+body.portfolio-loader-active [data-portfolio-hero] .animate-ping {
+  animation-play-state: paused;
+}
+html.is-scrolling [data-portfolio-ambient="active"] :is(.portal-dot,.status-dot,.status-ring,.info-card,.form-card,.hero-scroll-dot,.animate-ping) {
+  animation-play-state: paused;
+}
+
 /* Phone portrait scales with viewport height, not just width. The type stack above it is a fixed
    ~480px, so on a short (SE-class, 667px) screen a fixed-width portrait pushes the face down to
    the fold and crops it at the chin. Tying the frame to dvh keeps the face clear on every phone
@@ -438,4 +486,57 @@ body.portfolio-loader-active .cursor-blink {
 
 .hero-scroll-dot {
   animation: heroScrollDot 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+/* The original source-derived still covers cold first draw, explicit Saver
+   or reduced motion, temporarily unavailable buffers, and failed GPU contexts.
+   A healthy real frame replaces it without changing the original shader art. */
+[data-original-scene][data-render-state="still"] {
+  background-color: #06090f;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+[data-original-scene][data-render-state="still"] > canvas { visibility: hidden; }
+[data-original-scene="glass"][data-render-state="still"] { background-image: url('/fallback/glass-desktop.webp'); }
+[data-original-scene="waves"][data-render-state="still"] { background-image: url('/fallback/line-waves.webp'); }
+[data-original-scene="nebula"][data-render-state="still"] { background-image: url('/fallback/particle-nebula.webp'); background-size: cover; }
+@media (max-width: 767px) {
+  [data-original-scene="glass"][data-render-state="still"] { background-image: url('/fallback/glass-mobile.webp'); }
+}
+
+/* The usual original cinematic loader owns its choreography. These links are
+   never laid out after hydration. An unhydrated browser must not be stuck at 0%. */
+.portfolio-startup-help {
+  position: fixed; z-index: 10001; left: 50%; bottom: max(clamp(18px,7vh,80px), env(safe-area-inset-bottom));
+  transform: translateX(-50%); width: min(calc(100% - 32px), 29rem);
+  padding: 16px 18px; border-radius: 16px; border: 1px solid #706594;
+  background: #0b1121; color: #e9e9f3; text-align: center;
+  font-size: .9rem; line-height: 1.55; visibility: visible;
+}
+html[data-portfolio-starting] .portfolio-startup-help { visibility: hidden; }
+body[data-portfolio-hydrated] .portfolio-startup-help { display: none; }
+.portfolio-startup-help p { margin: 0; }
+.portfolio-startup-help p+p { color:#c6cad7; margin-top:3px; }
+.portfolio-startup-help nav { display:flex; flex-wrap:wrap; gap:0 16px; justify-content:center; margin-top:6px; }
+.portfolio-startup-help a { display:inline-flex; align-items:center; min-height:44px; color:#d2bbff; text-decoration:underline; text-underline-offset:3px; }
+@media print { .portfolio-startup-help { display: none; } }
+
+/* Appears only if that chapter’s chunk fails. The original page has no extra
+   wrapper, chapter heading, control or animation on its healthy render path. */
+.portfolio-section-recovery{display:grid;place-items:center;min-height:min(68svh,42rem);padding:4rem 1.25rem;background:#06090f;color:#e9ebf4;text-align:center}
+.portfolio-section-recovery h2{font-size:clamp(1.8rem,4vw,3.2rem);line-height:1.1;font-weight:700;letter-spacing:-.04em}
+.portfolio-section-recovery p{margin:.9rem 0;color:#bdc1d0;max-width:43ch}
+.portfolio-recovery-actions{display:flex;align-items:center;justify-content:center;gap:1rem;flex-wrap:wrap}
+.portfolio-recovery-actions :is(button,a){display:inline-flex;align-items:center;min-height:44px;color:#d2bbff;text-decoration:underline;text-underline-offset:4px}
+
+/* Only for a visitor who explicitly requests their OS high-contrast palette.
+   Background-clip gradients otherwise become invisible against the system background. */
+@media (forced-colors: active) {
+  .bg-clip-text.text-transparent, .text-gradient-display, .text-gradient-cursor {
+    color: CanvasText !important; -webkit-text-fill-color: CanvasText;
+    background-image: none !important; text-shadow: none;
+  }
+  :where(a, button, input, textarea, [tabindex]):focus-visible { outline: 2px solid Highlight; outline-offset: 3px; }
+  .portfolio-startup-help, .portal-form input, .portal-form textarea { border-color: CanvasText; }
 }

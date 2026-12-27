@@ -1,5 +1,7 @@
 "use client";
 import { memo, useRef, useEffect } from 'react';
+import { limitedConnection } from '@/lib/chapter-admission.mjs';
+import { ambientPaintPaused, watchAmbientPause } from '@/lib/decorative-renderer.mjs';
 
 interface Particle {
   x: number;
@@ -15,27 +17,39 @@ const PARTICLE_COLORS = ['#3B3B8A', '#5A4FCF', '#6B48FF', '#8A7FFF', '#B8D4FF'];
 function NeuralCanvasComponent() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const particlesRef = useRef<Particle[]>([]);
-  const animFrameRef = useRef<number | null>(null);
   const startTimeRef = useRef<number>(0);
-  const mountedRef = useRef(false);
 
   useEffect(() => {
     const currentCanvas = canvasRef.current;
     if (!currentCanvas) return;
-    const context = currentCanvas.getContext('2d');
+    let context: CanvasRenderingContext2D | null;
+    try { context = currentCanvas.getContext('2d'); } catch { return; }
     if (!context) return;
     const canvas = currentCanvas;
     const ctx = context;
 
-    // PERF: Guard the canvas RAF after unmount.
-    mountedRef.current = true;
-    // A11Y: reduced motion gets one still frame of the field instead of a drifting loop.
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Each effect owns its frame and listener lifetime. A late callback from
+    // an unmounted effect cannot affect a new canvas during a remount.
+    let active = true;
+    let visible = false;
+    let contextLost = false;
+    let frameId: number | null = null;
+    let painted = false;
+    let needsResize = true;
+    let unsubscribeAmbient: (() => void) | null = null;
+    const motionPolicy = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let canObserve = typeof IntersectionObserver === 'function';
+    type Connection = EventTarget & { saveData?: boolean; effectiveType?: string };
+    const connection = () => (navigator as Navigator & { connection?: Connection }).connection;
+    const network = connection();
+    const readStillPolicy = () => motionPolicy.matches || !canObserve || limitedConnection(connection());
+    // Explicitly saving data or reducing motion gets the same original
+    // neural picture, painted once. No ongoing raster/RAF work.
+    let reducedMotion = readStillPolicy();
 
-    const isMobile = window.innerWidth < 768;
-    // PERF: Adaptive particle budget based on device capability.
+    // PERF: Reevaluate particle density when the real hero rotates or resizes.
     const isLowEnd = navigator.hardwareConcurrency !== undefined && navigator.hardwareConcurrency <= 2;
-    const PARTICLE_COUNT = isLowEnd ? 40 : isMobile ? 60 : 90;
+    const particleCount = () => isLowEnd ? 40 : window.innerWidth < 768 ? 60 : 90;
     const CONNECTION_DISTANCE = 140;
     const MAX_DISTANCE_SQ = CONNECTION_DISTANCE * CONNECTION_DISTANCE;
     const DRIFT_SPEED = 0.15;
@@ -47,6 +61,7 @@ function NeuralCanvasComponent() {
     const lineBuckets: number[][] = Array.from({ length: LINE_BUCKETS }, () => []);
     let width = 0;
     let height = 0;
+    let lastDpr = 0;
     let resizeTimeout: ReturnType<typeof setTimeout> | undefined;
     let rayGradients: CanvasGradient[] = [];
 
@@ -65,20 +80,44 @@ function NeuralCanvasComponent() {
 
     function resize() {
       const parent = canvas.parentElement;
-      width = parent?.clientWidth || window.innerWidth;
-      height = parent?.clientHeight || window.innerHeight;
+      const nextWidth = Math.max(1, parent?.clientWidth || window.innerWidth);
+      const nextHeight = Math.max(1, parent?.clientHeight || window.innerHeight);
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = width * dpr;
-      canvas.height = height * dpr;
+      needsResize = false;
+      if (nextWidth === width && nextHeight === height && dpr === lastDpr) return;
+      const oldWidth = width, oldHeight = height;
+      width = nextWidth;
+      height = nextHeight;
+      lastDpr = dpr;
+      // Preserve the field's relative placement rather than bunching
+      // portrait particles on one side after a landscape rotation.
+      if (oldWidth > 0 && oldHeight > 0) {
+        for (const p of particlesRef.current) {
+          p.x *= width / oldWidth;
+          p.y *= height / oldHeight;
+        }
+      }
+      const count = particleCount();
+      const existing = particlesRef.current;
+      if (existing.length > count) {
+        // Existing particles are X-sorted by the draw loop. Sample across
+        // that extent rather than truncating one side of the visual field.
+        particlesRef.current = Array.from({ length: count }, (_, i) => existing[Math.floor(i * existing.length / count)]);
+      } else if (existing.length < count) {
+        particlesRef.current.push(...createParticles(count - existing.length));
+      }
+      canvas.width = Math.max(1, Math.floor(width * dpr));
+      canvas.height = Math.max(1, Math.floor(height * dpr));
       canvas.style.width = width + 'px';
       canvas.style.height = height + 'px';
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       buildRayGradients();
+      painted = false;
     }
 
-    function createParticles() {
+    function createParticles(count: number) {
       const particles: Particle[] = [];
-      for (let i = 0; i < PARTICLE_COUNT; i++) {
+      for (let i = 0; i < count; i++) {
         const yNorm = Math.random();
         particles.push({
           x: 50 + Math.random() * Math.max(width - 100, 1),
@@ -92,8 +131,8 @@ function NeuralCanvasComponent() {
       return particles;
     }
 
-    resize();
-    particlesRef.current = createParticles();
+    // Allocate the real backing store only on first visible entry.
+    particlesRef.current = [];
     startTimeRef.current = performance.now();
 
     function drawLightRays(time: number) {
@@ -117,17 +156,69 @@ function NeuralCanvasComponent() {
       }
     }
 
+    const ambientBlocked = () => !reducedMotion && unsubscribeAmbient !== null && ambientPaintPaused(document, true);
+    function detachAmbientWatch() {
+      unsubscribeAmbient?.();
+      unsubscribeAmbient = null;
+    }
     function startAnimation() {
-      if (animFrameRef.current === null) {
-        animFrameRef.current = requestAnimationFrame(animate);
+      if (active && visible && !document.hidden && !ambientBlocked() && frameId === null && (!reducedMotion || !painted)) {
+        frameId = requestAnimationFrame(animate);
       }
     }
 
     function stopAnimation() {
-      if (animFrameRef.current !== null) {
-        cancelAnimationFrame(animFrameRef.current);
-        animFrameRef.current = null;
+      if (frameId !== null) {
+        cancelAnimationFrame(frameId);
+        frameId = null;
       }
+    }
+
+    function cancelResize() {
+      if (resizeTimeout !== undefined) clearTimeout(resizeTimeout);
+      resizeTimeout = undefined;
+    }
+
+    function contextUnavailable() {
+      try { return contextLost || Boolean(ctx.isContextLost?.()); }
+      catch { return true; }
+    }
+    function suspendContext() {
+      contextLost = true;
+      painted = false;
+      stopAnimation();
+      cancelResize();
+      detachAmbientWatch();
+    }
+
+    function syncAnimation() {
+      if (!active) return;
+      if (contextUnavailable()) { suspendContext(); return; }
+      reducedMotion = readStillPolicy();
+      if (!visible || document.hidden) {
+        stopAnimation();
+        cancelResize();
+        detachAmbientWatch();
+        return;
+      }
+      if (reducedMotion) detachAmbientWatch();
+      else if (!unsubscribeAmbient) unsubscribeAmbient = watchAmbientPause(document, syncAnimation, true);
+      if (ambientBlocked()) {
+        stopAnimation();
+        cancelResize();
+        return;
+      }
+      const parent = canvas.parentElement;
+      if (needsResize || width !== Math.max(1, parent?.clientWidth || window.innerWidth) ||
+          height !== Math.max(1, parent?.clientHeight || window.innerHeight) ||
+          lastDpr !== Math.min(window.devicePixelRatio || 1, 2)) {
+        cancelResize();
+        try { resize(); } catch { suspendContext(); return; }
+      }
+      // A live OS preference change stops the existing picture in place.
+      // A first render or resize of that still frame gets exactly one paint.
+      if (reducedMotion && painted) stopAnimation();
+      else startAnimation();
     }
 
     // PERF: Reusable sort comparator — avoids allocating a closure every frame.
@@ -136,23 +227,21 @@ function NeuralCanvasComponent() {
     }
 
     function animate(frameTime: number) {
-      // PERF: Bail out before drawing if unmounted.
-      if (!mountedRef.current) {
-        animFrameRef.current = null;
-        return;
-      }
-      animFrameRef.current = reducedMotion ? null : requestAnimationFrame(animate);
+      frameId = null;
+      if (!active || !visible || document.hidden) return;
+      if (contextUnavailable()) { suspendContext(); return; }
+      if (readStillPolicy() !== reducedMotion) { syncAnimation(); return; }
+      if ((reducedMotion && painted) || ambientBlocked()) return;
+      if (!reducedMotion) frameId = requestAnimationFrame(animate);
 
       // PERF: 30fps cap — skip raster work on in-between frames so scroll/compositing gets the headroom.
       if (!reducedMotion && frameTime - lastFrameTime < FRAME_INTERVAL_MS - 1) return;
       // PERF: Freeze the ambient drift while the page is scrolling — its motion is invisible
       // mid-scroll and every skipped raster+composite goes straight to scroll smoothness.
-      if (!reducedMotion && document.documentElement.classList.contains('is-scrolling')) return;
-      // Same reasoning during the intro: this canvas sits behind a fully opaque loader, so
-      // drawing it only steals frames from the loader animation the visitor is actually watching.
-      if (!reducedMotion && document.body.classList.contains('portfolio-loader-active')) return;
+      if (!reducedMotion && ambientPaintPaused(document, true)) return;
       lastFrameTime = frameTime;
 
+      try {
       const time = performance.now() - startTimeRef.current;
       ctx.clearRect(0, 0, width, height);
 
@@ -243,38 +332,82 @@ function NeuralCanvasComponent() {
         ctx.fillStyle = color + '20';
         ctx.fill();
       }
+      painted = true;
+      } catch {
+        // A failing optional 2D context must not keep a future RAF alive.
+        // The original hero art behind it stays available.
+        suspendContext();
+      }
     }
 
     const handleResize = () => {
-      if (resizeTimeout) clearTimeout(resizeTimeout);
-      resizeTimeout = setTimeout(() => {
-        resize();
-        // Resizing clears the canvas; the reduced-motion still frame has no loop to repaint it.
-        if (reducedMotion) startAnimation();
-      }, 150);
+      if (!active) return;
+      needsResize = true;
+      cancelResize();
+      if (visible && !document.hidden && !contextUnavailable() && !ambientBlocked()) resizeTimeout = setTimeout(syncAnimation, 150);
     };
+    const handlePolicyChange = () => syncAnimation();
+    const restoreContext = () => {
+      if (!active) return;
+      contextLost = false;
+      needsResize = true;
+      lastDpr = 0; // native restoration resets drawing state/gradients
+      syncAnimation();
+    };
+    canvas.addEventListener?.('contextlost', suspendContext);
+    canvas.addEventListener?.('contextrestored', restoreContext);
     window.addEventListener('resize', handleResize, { passive: true });
+    document.addEventListener('visibilitychange', syncAnimation);
+    motionPolicy.addEventListener('change', handlePolicyChange);
+    network?.addEventListener?.('change', handlePolicyChange);
+    let resizeObserver: ResizeObserver | null = null;
+    let resizeActive = false;
+    if (typeof ResizeObserver === 'function') {
+      try {
+        resizeObserver = new ResizeObserver(() => { if (resizeActive) handleResize(); });
+        resizeObserver.observe(canvas.parentElement || canvas);
+        resizeActive = true;
+      } catch {
+        resizeActive = false;
+        try { resizeObserver?.disconnect(); } catch { /* Observer unavailable. */ }
+        resizeObserver = null;
+      }
+    }
 
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          startAnimation();
-        } else {
-          stopAnimation();
-        }
-      },
-      { threshold: 0 }
-    );
-
-    const observedElement = canvas.parentElement || canvas;
-    observer.observe(observedElement);
+    let observer: IntersectionObserver | null = null;
+    if (canObserve) {
+      try {
+        observer = new IntersectionObserver(
+          ([entry]) => {
+            if (!active || !canObserve || !entry) return;
+            visible = entry.isIntersecting;
+            syncAnimation();
+          },
+          { threshold: 0 }
+        );
+        observer.observe(canvas.parentElement || canvas);
+      } catch {
+        canObserve = false;
+        try { observer?.disconnect(); } catch { /* Observer unavailable. */ }
+        observer = null;
+      }
+    }
+    if (!observer) { visible = true; syncAnimation(); }
 
     return () => {
-      mountedRef.current = false;
+      active = false;
       stopAnimation();
-      if (resizeTimeout) clearTimeout(resizeTimeout);
+      cancelResize();
+      detachAmbientWatch();
+      canvas.removeEventListener?.('contextlost', suspendContext);
+      canvas.removeEventListener?.('contextrestored', restoreContext);
       window.removeEventListener('resize', handleResize);
-      observer.disconnect();
+      document.removeEventListener('visibilitychange', syncAnimation);
+      motionPolicy.removeEventListener('change', handlePolicyChange);
+      network?.removeEventListener?.('change', handlePolicyChange);
+      resizeActive = canObserve = false;
+      try { resizeObserver?.disconnect(); } catch { /* Observer unavailable. */ }
+      try { observer?.disconnect(); } catch { /* Observer unavailable. */ }
     };
   }, []);
 

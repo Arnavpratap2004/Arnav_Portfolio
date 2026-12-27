@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { m } from "framer-motion";
+import { m, useReducedMotion } from "framer-motion";
+import { viewportObserverAvailable } from "@/lib/viewport-motion";
 import { IconBrain, IconCloud, IconCode, IconDatabase, IconTerminal2, IconTool } from "@tabler/icons-react";
 import { AnimatedSkillGrid } from "@/components/ui/AnimatedSkillGrid";
 import { GlassBackground } from "@/components/ui/GlassBackground";
@@ -112,6 +113,7 @@ const TOTAL_TECHNOLOGIES = skillCategories.reduce((sum, category) => sum + categ
 /** One-shot ease-out count-up that starts when the chip scrolls into view. */
 function StatCounter({ value, suffix = "", label }: { value: number; suffix?: string; label: string }) {
   const [display, setDisplay] = useState(0);
+  const revealImmediately = Boolean(useReducedMotion()) || !viewportObserverAvailable();
   const startedRef = useRef(false);
   const rafRef = useRef<number | null>(null);
 
@@ -142,14 +144,14 @@ function StatCounter({ value, suffix = "", label }: { value: number; suffix?: st
 
   return (
     <m.div
-      onViewportEnter={start}
-      viewport={{ once: true }}
+      onViewportEnter={revealImmediately ? undefined : start}
+      viewport={revealImmediately ? undefined : { once: true }}
       // Mobile stacks number over label so all three chips fit one aligned row; the three
       // side-by-side pills overflowed 390px and wrapped 2-then-1.
-      className="flex flex-col items-center gap-0.5 rounded-2xl border border-white/10 bg-white/[0.03] px-2 py-2.5 text-center sm:flex-row sm:items-baseline sm:gap-2 sm:rounded-full sm:px-4 sm:py-2 sm:text-left"
+      className="arsenal-stat flex flex-col items-center gap-0.5 rounded-2xl border border-white/10 bg-white/[0.03] px-2 py-2.5 text-center sm:flex-row sm:items-baseline sm:gap-2 sm:rounded-full sm:px-4 sm:py-2 sm:text-left"
     >
       <span className="text-xl font-extrabold tabular-nums text-white md:text-2xl">
-        {display}
+        {revealImmediately ? value : display}
         {suffix}
       </span>
       <span className="text-[10px] font-medium uppercase leading-tight tracking-[0.14em] text-neutral-400 sm:tracking-[0.18em] md:text-[11px]">{label}</span>
@@ -159,19 +161,20 @@ function StatCounter({ value, suffix = "", label }: { value: number; suffix?: st
 
 export function About() {
   return (
-    <section className="relative h-auto min-h-screen w-full overflow-hidden bg-[#06090F] pb-12 pt-20 md:pb-20 md:pt-36">
+    <section className="arsenal-section relative h-auto min-h-screen w-full overflow-hidden bg-[#06090F] pb-12 pt-20 md:pb-20 md:pt-36">
       <GlassBackground className="absolute inset-0 w-full h-full pointer-events-none" />
       <div className="absolute inset-x-0 top-0 h-40 pointer-events-none bg-gradient-to-b from-[#06090F] to-transparent" />
       <div className="absolute inset-x-0 bottom-0 h-48 pointer-events-none bg-gradient-to-t from-[#06090F] to-transparent" />
 
+      <div aria-hidden="true" className="arsenal-chapter-light" />
       <div className="relative z-10 mx-auto w-full max-w-6xl px-4 pointer-events-auto">
-        <div className="mb-10 text-center md:mb-14">
+        <div className="arsenal-heading mb-10 text-center md:mb-14">
           <h2 className="mb-4 text-4xl font-extrabold tracking-tight md:text-5xl lg:text-6xl">
             <span className="bg-gradient-to-b from-white to-white/60 bg-clip-text text-transparent">Technical </span>
             <span className="text-gradient-display drop-shadow-[0_0_20px_rgba(168,85,247,0.4)]">Arsenal</span>
           </h2>
           <p className="mx-auto max-w-lg text-balance text-xs font-medium uppercase tracking-[0.12em] text-neutral-400 sm:text-sm sm:tracking-[0.15em] md:text-base">
-            <span className="text-purple-400/90">Tap to explore</span>
+            <span className="arsenal-instruction text-purple-400/90">Explore a skill</span>
             <span className="mx-2 text-neutral-600 sm:mx-3">&bull;</span>
             My tools of the trade
           </p>

@@ -1,15 +1,17 @@
 "use client";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Hero } from "@/components/sections/Hero";
+import { PortfolioSectionBoundary, type PortfolioChapter } from "@/components/ui/PortfolioSectionBoundary";
 import { FloatingNav } from "@/components/ui/FloatingNavbar";
 import { IconBriefcase, IconHome, IconLayoutGrid, IconMail, IconUser } from "@tabler/icons-react";
 import dynamic from "next/dynamic";
 import { useIntroGate } from "@/lib/intro";
+import { watchChapter } from "@/lib/chapter-admission.mjs";
 
 
 
 // Below-fold sections: client-only chunks keep their canvas/WebGL work out of the initial tree.
-const sectionLoader = () => <div className="h-screen" />;
+const sectionLoader = () => <div data-chapter-loading="" className="h-screen" />;
 const About = dynamic(() => import("@/components/sections/About").then(m => m.About), { ssr: false, loading: sectionLoader });
 const Experience = dynamic(() => import("@/components/sections/Experience").then(m => m.Experience), { ssr: false, loading: sectionLoader });
 const Projects = dynamic(() => import("@/components/sections/Projects").then(m => m.Projects), { ssr: false, loading: sectionLoader });
@@ -20,7 +22,7 @@ const Footer = dynamic(() => import("@/components/sections/Footer").then(m => m.
 type DeferredSectionProps = {
   children: ReactNode;
   className?: string;
-  id?: string;
+  id: PortfolioChapter;
   minHeight: string;
   mobileMinHeight?: string;
   preloadMargin?: string;
@@ -40,41 +42,8 @@ function DeferredSection({ children, className, id, minHeight, mobileMinHeight, 
 
     const element = ref.current;
 
-    const reveal = () => setShouldRender(true);
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        // PERF: Do not import below-fold chunks until the section actually enters view.
-        if (entry.isIntersecting && entry.intersectionRatio > 0) reveal();
-      },
-      { threshold: 0.01, rootMargin: preloadMargin }
-    );
-
-    if (element) observer.observe(element);
-
-    // PERF: Premount during post-load idle time (staggered per section) so chunk download,
-    // shader compile, and WebGL init never land mid-scroll — first-mount during scroll was
-    // producing 300–466ms frames. Off-screen sections stay cheap: their RAF loops are gated
-    // by IntersectionObserver and content-visibility skips their layout/paint.
-    let timerId: number | undefined;
-    let idleId: number | undefined;
-    if (premountDelay !== undefined && introDone) {
-      timerId = window.setTimeout(() => {
-        if (typeof window.requestIdleCallback === "function") {
-          idleId = window.requestIdleCallback(reveal, { timeout: 2000 });
-        } else {
-          reveal();
-        }
-      }, premountDelay);
-    }
-
-    return () => {
-      observer.disconnect();
-      if (timerId !== undefined) window.clearTimeout(timerId);
-      if (idleId !== undefined && typeof window.cancelIdleCallback === "function") {
-        window.cancelIdleCallback(idleId);
-      }
-    };
+    if (!element) return;
+    return watchChapter(element, {preloadMargin, premountDelay, introDone}, () => setShouldRender(true));
   }, [preloadMargin, premountDelay, shouldRender, introDone]);
 
   useEffect(() => {
@@ -84,6 +53,14 @@ function DeferredSection({ children, className, id, minHeight, mobileMinHeight, 
     // Otherwise Chrome defers the subtree's first style/layout/paint until it scrolls near the
     // viewport — a single 300ms+ frame mid-scroll. Paying it during idle keeps scrolling clean.
     const element = ref.current;
+    // A direct chapter jump needs real layout now. This is the same eventual
+    // promotion as normal idle warm-up, just earlier for an explicit request.
+    // Keeping it after the temporary anchor marker is removed avoids a return
+    // to the original one-viewport placeholder after landing.
+    if (element?.hasAttribute("data-anchor-layout")) {
+      element.style.contentVisibility = "visible";
+      return;
+    }
     let idleId: number | undefined;
     const timerId = window.setTimeout(() => {
       const promote = () => {
@@ -107,6 +84,7 @@ function DeferredSection({ children, className, id, minHeight, mobileMinHeight, 
   return (
     <div
       id={id}
+      data-chapter-admitted={String(shouldRender)}
       ref={ref}
       className={className}
       style={shouldRender ? undefined : {
@@ -114,7 +92,7 @@ function DeferredSection({ children, className, id, minHeight, mobileMinHeight, 
         ...(mobileMinHeight ? { "--mobile-min-height": mobileMinHeight } : {}),
       } as CSSProperties}
     >
-      {shouldRender ? children : null}
+      {shouldRender ? <PortfolioSectionBoundary chapter={id}>{children}</PortfolioSectionBoundary> : null}
     </div>
   );
 }
@@ -139,7 +117,7 @@ const navItems = [
 
 export default function Home() {
   return (
-    <main id="main-content" className="min-h-screen bg-[#06090F] antialiased relative [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+    <main id="main-content" tabIndex={-1} className="min-h-screen bg-[#06090F] antialiased relative [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
       <FloatingNav navItems={navItems} />
       <div className="relative w-full z-0 bg-[#06090F]">
         <Hero />
@@ -157,7 +135,7 @@ export default function Home() {
         <Experience />
       </DeferredSection>
 
-      <DeferredSection id="projects" className="lazy-section lazy-section-projects relative z-10 bg-[#06090F]" minHeight="400vh" mobileMinHeight="100vh" preloadMargin="1200px 0px" premountDelay={2100}>
+      <DeferredSection id="projects" className="lazy-section lazy-section-projects relative z-10 bg-[#06090F]" minHeight="400vh" mobileMinHeight="360svh" preloadMargin="1200px 0px" premountDelay={2100}>
         <Projects />
       </DeferredSection>
       <DeferredSection id="contact" className="relative z-10 bg-[#06090F]" minHeight="100svh" preloadMargin="1200px 0px" premountDelay={2700}>

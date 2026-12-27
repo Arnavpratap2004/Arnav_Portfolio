@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<title>Original portfolio · phone orbit QA</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;background:#141724;color:#eef1f8;font:14px/1.45 system-ui,sans-serif}
+header{position:sticky;top:0;z-index:2;background:#202739;padding:9px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+header strong{margin-right:8px}button,select{font:inherit;color:inherit;background:#2b3549;border:1px solid #66758f;border-radius:6px;min-height:44px;padding:8px 11px}
+button:focus-visible,select:focus-visible{outline:2px solid #a2dff6;outline-offset:2px}button:disabled{opacity:.45}
+main{display:grid;grid-template-columns:minmax(360px,1fr) 448px;gap:12px;margin:12px}
+#receipt{max-height:75vh;overflow:auto;white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace;background:#1c2334;padding:12px;border:1px solid #3d4960;min-width:0;margin:0}
+iframe{border:0;display:block;margin:0 auto;background:#06090f;box-shadow:0 0 24px #0008}
+small{color:#cad4e7;display:block;padding:0 12px 5px}#status{min-height:30px;padding:4px 12px}#scene{max-width:100%;overflow:auto}
+@media(max-width:880px){main{grid-template-columns:1fr}#receipt{max-height:32vh}}
+</style>
+<body>
+<header><strong>Phone orbit QA · local only</strong><button id="matrix">Run 320, 390 &amp; 430 checks</button>
+<label>Manual phone <select id="size"><option value="320">320 × 740</option><option value="390" selected>390 × 844</option><option value="430">430 × 932</option></select></label>
+<button id="native">Start trusted gesture observation</button><button id="finish" disabled>Finish observation</button>
+<button id="stop" disabled>Stop</button><button id="download" disabled>Download JSON receipts</button></header>
+<div id="status" role="status" aria-live="polite">Ready. Nothing loads until a Start/Run action.</div>
+<small>Programmatic matrix: actual DOM selectors and native window scroll, not trusted touch. For trusted evidence, choose manual phone, start observation, physically scroll/swipe or use Tab + Enter on a selector, then scroll down to Contact and finish. No simulated click/touch events count as trusted. This sandbox blocks form submissions, external links, external windows. Evidence is local and not sent anywhere.</small>
+<main><pre id="receipt">No receipts yet.</pre><div id="scene"><iframe id="phone" title="Actual portfolio mobile orbit" src="about:blank" width="390" height="844" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"></iframe></div></main>
+<script>
+'use strict';
+const sizes=[[320,740],[390,844],[430,932]];
+const titles=['CAD-RAG Framework','Real-time Auction Platform','Mess Feedback System','Smart Study Material Organizer','StockSense — Inventory Management','Homelia — E-Commerce Platform'];
+const frame=document.getElementById('phone'),state=document.getElementById('status'),out=document.getElementById('receipt');
+const controls=Object.fromEntries(['matrix','native','finish','stop','download','size'].map(k=>[k,document.getElementById(k)]));
+const rows=[],now=()=>new Date().toISOString(),r=n=>Math.round(n*10)/10;
+let running=null,guarded=null,manual=null,revision='phone-orbit-audit-v2';
+const rect=e=>{if(!e)return null;const q=e.getBoundingClientRect();return {top:r(q.top),bottom:r(q.bottom),left:r(q.left),right:r(q.right),width:r(q.width),height:r(q.height)}};
+const wait=ms=>new Promise(done=>setTimeout(done,ms));
+function put(width,result,check,detail){rows.push({at:now(),width,result,check,detail});out.textContent=rows.map(x=>x.at.slice(11,19)+' '+x.width+'px ['+x.result+'] '+x.check+' '+JSON.stringify(x.detail)).join('\n');out.scrollTop=out.scrollHeight;controls.download.disabled=false}
+function requireValue(ok,width,name,detail){put(width,ok?'PASS':'FAIL',name,detail);if(!ok)throw Error(name)}
+function safe(){
+ try{const w=frame.contentWindow,d=frame.contentDocument;if(w.location.origin===location.origin&&w.location.pathname==='/'&&d)return {d,w}}catch{}
+ return null
+}
+function get(){const q=safe();if(!q)throw Error('Expected actual local portfolio page; no other destinations permitted.');return q}
+async function until(fn,label,limit=14000){
+ const end=performance.now()+limit;
+ while(performance.now()<end){if(running?.aborted)throw Error('Stopped by operator');if(document.hidden)throw Error('QA tab became hidden; no hidden-tab visual result inferred');const x=fn();if(x)return x;await wait(70)}
+ throw Error('Timeout: '+label)
+}
+function safety(){
+ const {d,w}=get();if(guarded===d)return;guarded=d;
+ d.addEventListener('click',e=>{const t=e.target instanceof w.Element?e.target:null,a=t?.closest('a[href]');
+ if(a&&!/^#(?:about|experience|projects|contact)$/.test(a.getAttribute('href')||'')){e.preventDefault();e.stopImmediatePropagation();put(w.innerWidth,'NOTE','Guard blocked nonsection link','External destinations and mail were not activated.')}
+ if(t?.closest('form button,form input[type=submit]')){e.preventDefault();e.stopImmediatePropagation();put(w.innerWidth,'NOTE','Guard blocked contact form control','No submission.')}
+ },true);
+ d.addEventListener('submit',e=>{e.preventDefault();e.stopImmediatePropagation()},true);
+ w.addEventListener('error',e=>put(w.innerWidth,'NOTE','Observed browser error',String(e.message||'Resource error').slice(0,240)),true);
+ w.addEventListener('unhandledrejection',e=>put(w.innerWidth,'NOTE','Observed rejection',String(e.reason?.message||e.reason).slice(0,240)));
+}
+async function load(w,h){
+ frame.width=w;frame.height=h;
+ if(!safe())frame.src='/';
+ await until(safe,'actual same-origin frame',20000);safety();
+ await until(()=>{const {d}=get();return d.body?.dataset.portfolioHydrated==='true'&&d.querySelector('main h1')&&!d.querySelector('[aria-label="Loading portfolio"]')},'hydration',24000);
+ await until(()=>get().w.innerWidth===w&&get().w.innerHeight===h,'exact phone viewport',3000);
+ const {d,w:win}=get();if(/(?:^|;\s*)original_static_qa=(?:blocked|projects)(?:;|$)/.test(d.cookie))throw Error('Clear deliberate resource-block fixture first.');
+ if(win.matchMedia('(prefers-reduced-motion: reduce)').matches)throw Error('Normal orbit required: this browser requested reduced motion. Test accessible archive separately, not as a normal-orbit failure.');
+ return get()
+}
+const host=()=>get().d.getElementById('projects');
+const stage=()=>host()?.querySelector('.orbit-viewport');
+const orbitNav=()=>stage()?.querySelector('nav[aria-label="Select a project in the orbital gallery"]');
+const selectors=()=>[...(orbitNav()?.querySelectorAll('.orbit-index-buttons button')||[])];
+const current=()=>selectors().map((b,i)=>b.getAttribute('aria-current')==='true'?i:-1).filter(i=>i!==-1);
+const panel=i=>stage()?.querySelector('[data-vortex-index="'+i+'"]');
+function scrollAt(el,offset=0){const {w}=get();w.scrollTo({top:Math.max(0,w.scrollY+el.getBoundingClientRect().top-offset),behavior:'instant'})}
+async function settle(label='viewport and stage stable',ms=8000){
+ let previous=null,stableAt=0;
+ return until(()=>{const {w,d}=get(),v=[w.scrollY,d.documentElement.scrollHeight,stage()?.getBoundingClientRect().top??0,current().join(','),panel(current()[0])?w.getComputedStyle(panel(current()[0])).transform:''].join('|');
+  const quiet=!d.documentElement.classList.contains('lenis-scrolling');
+  if(!quiet||v!==previous)stableAt=performance.now();
+  previous=v;
+  return quiet&&performance.now()-stableAt>=420
+ },label,ms)
+}
+async function enterProjects(w,h){
+ await load(w,h);
+ await until(()=>host(),'real Projects chapter');
+ scrollAt(host());
+ await until(()=>stage()?.classList.contains('orbit-compact-stage')&&selectors().length===6,'phone orbit loaded',22000);
+ scrollAt(host());await settle('project entry stable');
+}
+function viewportWidth(){return get().d.documentElement.clientWidth}
+function fits(q,w,pad=2){return !!q&&q.width>0&&q.height>0&&q.left>=-pad&&q.right<=w+pad}
+function observe(which){
+ const {d,w}=get(),s=stage(),b=selectors(),p=panel(which),heading=s?.querySelector('h2'),a=p?.querySelector('a[href]'),h3=p?.querySelector('h3');
+ const stageBox=rect(s),indexBox=rect(orbitNav()),titleBox=rect(h3),cardBox=rect(p),archive=stage()?.querySelector('button[aria-haspopup="dialog"]');
+ const tabLinks=[...s.querySelectorAll('[data-vortex-index] a[href]')].filter(x=>!x.closest('[inert]')&&x.tabIndex===0);
+ return {scrollY:r(w.scrollY),documentHeight:d.documentElement.scrollHeight,viewportWidth:viewportWidth(),scrollWidth:d.documentElement.scrollWidth,selected:current(),title:h3?.textContent.trim()||null,
+  linkLabel:a?.getAttribute('aria-label')||null,selectedInert:p?.inert??null,selectedAriaHidden:p?.getAttribute('aria-hidden')||null,
+  stage:stageBox,index:indexBox,heading:rect(heading),archive:rect(archive),card:cardBox,cardTitle:titleBox,innerScroll:s.scrollTop,
+  tabOwners:tabLinks.map(a=>Number(a.closest('[data-vortex-index]').dataset.vortexIndex)),
+  allCards:stage()?.querySelectorAll('[data-vortex-index]').length??0,
+  transform:p?get().w.getComputedStyle(p).transform:null,
+  buttons:b.map(q=>({label:q.getAttribute('aria-label'),rect:rect(q)}))}
+}
+async function select(index,width){
+ const b=selectors()[index];if(!b)throw Error('Missing original selector '+index);
+ b.focus({preventScroll:true});b.click();
+ await until(()=>current().length===1&&current()[0]===index,'actual selected project '+(index+1),12000);
+ await settle('selector landing stable');
+ const e=observe(index),stageBox=e.stage,W=e.viewportWidth;
+ requireValue(e.selected.length===1&&e.selected[0]===index&&e.title===titles[index]&&e.selectedInert===false&&e.tabOwners.length===1&&e.tabOwners[0]===index,width,'Selector '+(index+1)+' selects actual project',e);
+ requireValue(fits(e.card,W,5)&&fits(e.cardTitle,W,3)&&e.cardTitle.top>=stageBox.top-2&&e.cardTitle.bottom<=stageBox.bottom+2&&e.index.top>=stageBox.top-2&&e.index.bottom<=stageBox.bottom+2&&fits(e.index,W)&&e.archive.bottom<=e.index.top&&e.innerScroll===0&&e.scrollWidth<=W+1,width,'Foreground title/card and original controls stay on screen',e);
+}
+function findButton(root,name){return [...(root?.querySelectorAll('button')||[])].find(b=>(b.getAttribute('aria-label')||b.textContent.trim())===name)}
+async function rollArrows(width){
+ await select(0,width);
+ const moves=[];
+ let previous=observe(0);
+ for(const [name,wanted] of [['Previous project',5],['Next project',0],['Next project',1],['Previous project',0]]){
+  const button=findButton(stage(),name);if(!button)throw Error('Missing mobile control: '+name);
+  const before=observe(current()[0]);
+  button.focus({preventScroll:true});button.click();
+  await until(()=>current().length===1&&current()[0]===wanted,'actual '+name+' wraps to '+(wanted+1),12000);await settle('rolled stage stable');
+  const e=observe(wanted);
+  requireValue(e.selected.length===1&&e.selected[0]===wanted&&e.title===titles[wanted]&&e.tabOwners.length===1&&e.tabOwners[0]===wanted&&e.innerScroll===0&&Math.abs(e.scrollY-before.scrollY)<=8,width,name+' gives cyclic selection without page scroll',{from:before.selected,to:e.selected,title:e.title,beforeY:before.scrollY,afterY:e.scrollY,transform:e.transform});
+  moves.push({from:previous.selected[0],to:wanted,fromTitle:previous.title,toTitle:e.title,transform:e.transform});previous=e;
+ }
+ requireValue(moves.map(x=>x.to).join(',')==='5,0,1,0',width,'Both mobile wrap boundaries verified',moves)
+}
+async function listAndReturn(width){
+ const button=findButton(stage(),'View as list')||findButton(host(),'View as list');
+ if(!button)throw Error('Mobile flat archive toggle unavailable (View as list)');
+ button.focus({preventScroll:true});button.click();
+ const cards=await until(()=>{const a=[...host().querySelectorAll('.archive-study')];return !stage()&&a.length===6?a:null},'actual alternative stacked archive',12000);
+ const names=cards.map(c=>c.querySelector('h3')?.textContent.trim());
+ requireValue(names.join('|')===titles.join('|')&&get().d.documentElement.scrollWidth<=viewportWidth()+1,width,'View as list preserves the original readable six-project archive',{names});
+ const more=cards.map(c=>[...c.querySelectorAll('button[aria-expanded="false"]')].find(b=>/^Read more about /.test(b.getAttribute('aria-label')||''))).find(Boolean);
+ if(more){scrollAt(more,Math.round(get().w.innerHeight*.3));await settle('list details visible');const target=get().d.getElementById(more.getAttribute('aria-controls')),text=target?.textContent;
+  more.focus({preventScroll:true});more.click();await until(()=>more.getAttribute('aria-expanded')==='true','list description actually expands');
+  requireValue(target?.textContent===text&&target?.textContent.length>45,width,'Flat-list disclosure remains meaningful','Expanded same original description.');
+  more.click();await until(()=>more.getAttribute('aria-expanded')==='false','list description collapses');
+ }
+ const back=findButton(host(),'Back to animated gallery')||findButton(host(),'View as orbit')||findButton(host(),'View animated gallery');
+ if(!back)throw Error('No accessible return from mobile flat archive');
+ scrollAt(back,48);await settle('orbit return visible');back.focus({preventScroll:true});back.click();
+ await until(()=>stage()&&selectors().length===6,'actual animated gallery restored',12000);
+ await settle('returned stage stable');
+ requireValue(selectors().length===6&&current().length===1,width,'Return to animated gallery restores all six selectors',{selected:current()});
+ scrollAt(host());await settle('stage ready for next check');
+}
+async function archive(width){
+ const opener=stage().querySelector('button[aria-haspopup="dialog"]');if(!opener)throw Error('Read all project details not available');
+ opener.focus({preventScroll:true});opener.click();
+ const dialog=await until(()=>host().querySelector('dialog[open]'),'actual archive dialog');
+ const cards=await until(()=>{const a=[...dialog.querySelectorAll('.archive-study')];return a.length===6?a:null},'all archive cards');
+ const names=cards.map(c=>c.querySelector('h3')?.textContent.trim());const descriptions=cards.map(c=>c.querySelector('p')?.textContent.trim().length??0);
+ const bounds=rect(dialog),{w,d}=get();
+ requireValue(names.join('|')===titles.join('|')&&descriptions.every(n=>n>45)&&fits(bounds,viewportWidth())&&dialog.scrollWidth<=dialog.clientWidth+2,width,'Accessible complete six-project archive without clipping',{names,descriptions,bounds,scrollWidth:dialog.scrollWidth,clientWidth:dialog.clientWidth});
+ dialog.scrollTop=dialog.scrollHeight;
+ await until(()=>{const b=rect(cards.at(-1));return b.bottom<=rect(dialog).bottom+6&&b.bottom>rect(dialog).top},'last archive project reached',4000);
+ const close=[...dialog.querySelectorAll('button')].find(b=>b.textContent.trim()==='Close');
+ if(!close)throw Error('No accessible Close control');
+ close.click();await until(()=>!dialog.open&&d.activeElement===opener,'close restores original control focus',4000);
+ requireValue(true,width,'Archive scroll and close restore focus','Final project reached; no external links activated.');
+}
+async function continueToContact(width){
+ // Scroll repeatedly forward by normal document distances. Do not jump to a
+ // computed Contact offset: that would not expose persistent sticky-stage trap.
+ const {w,d}=get(),initial=w.scrollY,positions=[];let found=false;
+ for(let i=0;i<16;i++){
+  const c=d.getElementById('contact'),heading=c?.querySelector('h2'),b=rect(heading);
+  if(b&&b.top>=-2&&b.bottom<=w.innerHeight+2){found=true;break}
+  const before=w.scrollY;
+  w.scrollBy({top:w.innerHeight*.52,behavior:'instant'});
+  await settle('continued page scroll');
+  positions.push({before:r(before),after:r(w.scrollY),contactHeading:rect(d.querySelector('#contact h2')),stageTop:rect(stage())?.top});
+  if(w.scrollY<=before+1)break
+ }
+ const heading=d.querySelector('#contact h2');
+ requireValue(found&&w.scrollY>initial&&heading?.textContent.includes('Get in')&&d.documentElement.scrollWidth<=viewportWidth()+1,width,'Continued natural page scrolling reaches Contact; no sticky inner trap',{initial,current:r(w.scrollY),heading:heading?.textContent.trim(),positions});
+}
+async function runMatrix(){
+ if(running)return;running={aborted:false};toggle(true);let passed=0;
+ try{for(const [width,height] of sizes){
+   try{
+    state.textContent='Running actual '+width+' × '+height+' phone orbit checks';
+    await enterProjects(width,height);
+    const names=selectors().map(x=>x.getAttribute('aria-label')),h=rect(stage().querySelector('h2'));
+    requireValue(names.join('|')===titles.map(x=>'Show '+x+' in the orbit').join('|')&&stage().querySelectorAll('[data-vortex-index]').length===6&&fits(h,viewportWidth()),width,'Original six named orbit selectors and heading', {names,heading:h,coarse:get().w.matchMedia('(pointer: coarse)').matches});
+    for(const i of [0,2,5,0])await select(i,width);
+    await rollArrows(width);
+    await select(2,width);
+    await archive(width);
+    await listAndReturn(width);
+    await select(5,width);
+    await continueToContact(width);
+    put(width,'PASS','Complete normal-width journey','Scripted scroll and DOM activation only; trusted physical gesture separate.');passed++;
+   }catch(e){put(width,'FAIL','Width journey',e.message);if(running.aborted||document.hidden)break}
+  }
+  state.textContent='Matrix finished: '+passed+' / 3 widths complete. Review every failed receipt. Trusted swipe requires manual observation.'
+ }finally{running=null;toggle(false)}
+}
+function toggle(active){controls.matrix.disabled=controls.native.disabled=controls.size.disabled=active;controls.stop.disabled=!active;controls.finish.disabled=!manual}
+async function startManual(){
+ if(running)return;running={aborted:false};toggle(true);
+ try{
+  const [width,height]=sizes.find(x=>x[0]===Number(controls.size.value));
+  await enterProjects(width,height);
+  await select(0,width);
+  const {d,w}=get(),listeners=[],events=[],pointers=new Map(),gestures=[],keyboardActivations=[],pendingSamples=new Set(),start={at:now(),selected:current()[0],y:r(w.scrollY)};
+  function on(name,target,fn,opts){target.addEventListener(name,fn,opts);listeners.push(()=>target.removeEventListener(name,fn,opts))}
+  let gestureEpoch=0;
+  function sampleGesture(g,epoch){
+   // The renderer can expose a new foreground while a finger is still down.
+   // Sample the actual settled selection after its 620 ms snap instead of
+   // treating a transient intermediate aria-current mutation as a swipe result.
+   const timer=w.setTimeout(()=>{
+    pendingSamples.delete(timer);
+    if(epoch!==gestureEpoch){g.interrupted=true;return}
+    g.after=current()[0];g.settled=true;g.sampledAt=now()
+   },900);
+   pendingSamples.add(timer)
+  }
+  listeners.push(()=>{pendingSamples.forEach(t=>w.clearTimeout(t));pendingSamples.clear()});
+  // No dispatchEvent, no synthetic wheel, no fake TouchEvent. Only observations
+  // of trusted browser input and the resulting actual page state.
+  function watch(e){
+    if(!e.isTrusted||events.length>=100)return;
+    const detail={at:now(),type:e.type,y:r(w.scrollY),selected:current()[0]};
+    if(e.type==='keydown'){
+     // Record only relevant navigation/activation keys. Do not capture any
+     // typing (including accidental Contact field input).
+     if(e.target?.closest('input,textarea,[contenteditable=true]')||!['Tab','Enter',' ','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','PageUp','PageDown','Home','End','Escape'].includes(e.key))return;
+     detail.key=e.key;
+     if((e.key==='Enter'||e.key===' ')&&selectors().includes(e.target))keyboardActivations.push({at:now(),before:current()[0],expected:selectors().indexOf(e.target)});
+    }
+    if(e.type==='pointerdown'||e.type==='pointerup'||e.type==='pointercancel'){
+     detail.pointerType=e.pointerType;detail.isPrimary=e.isPrimary;detail.button=e.button;
+     if(e.type==='pointerdown'&&e.isPrimary&&(e.pointerType!=='mouse'||e.button===0)&&stage()?.contains(e.target)){
+      gestureEpoch++;
+      pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,selected:current()[0],type:e.pointerType,primary:e.isPrimary,button:e.button,started:now(),epoch:gestureEpoch});
+     }
+     else if(e.type==='pointercancel')pointers.delete(e.pointerId);
+     else if(e.type==='pointerup'&&pointers.has(e.pointerId)){
+      const first=pointers.get(e.pointerId);pointers.delete(e.pointerId);
+      const dx=e.clientX-first.x,dy=e.clientY-first.y;
+      if(Math.abs(dx)>=45&&Math.abs(dx)>Math.abs(dy)*1.35){
+       const g={at:now(),type:e.pointerType,primary:first.primary,button:first.button,dx:r(dx),dy:r(dy),before:first.selected};
+       gestures.push(g);sampleGesture(g,first.epoch)
+      }
+     }
+    }
+    if(e.type==='wheel'){detail.dy=r(e.deltaY);detail.dx=r(e.deltaX)}
+    events.push(detail);state.textContent='Trusted '+e.type+' observed · '+events.length+' events; continue down to Contact, then Finish.';
+  }
+  for(const name of ['touchstart','touchend','pointerdown','pointerup','pointercancel','wheel','keydown'])on(name,d,watch,{capture:true,passive:true});
+  let last=current()[0];
+  const selectionObserver=new w.MutationObserver(()=>{
+   const i=current()[0];if(i===undefined||i===last||events.length>=100)return;
+   events.push({at:now(),type:'selection-observed',selected:i,y:r(w.scrollY)});
+   const lastKeyboard=keyboardActivations.at(-1);if(lastKeyboard&&lastKeyboard.after===undefined)lastKeyboard.after=i;
+   last=i;
+  });
+  selectionObserver.observe(host(),{subtree:true,attributes:true,attributeFilter:['aria-current']});
+  listeners.push(()=>selectionObserver.disconnect());
+  manual={width,height,start,events,gestures,keyboardActivations,listeners};
+  controls.finish.disabled=false;
+  state.textContent='Ready for physical/trusted input. Swipe/scroll through the orbit or Tab + Enter on a selector, then continue down to Contact. Finish when done.';
+ }catch(e){put(Number(controls.size.value),'FAIL','Manual preparation',e.message);running=null;toggle(false)}
+}
+function finishManual(cancelled=false){
+ if(!manual)return;const m=manual;manual=null;
+ m.listeners.forEach(fn=>fn());const {d,w}=get(),heading=d.querySelector('#contact h2'),b=rect(heading);
+ const observed=m.events.filter(e=>e.type==='selection-observed'),touch=m.events.some(e=>e.type==='touchstart')&&m.events.some(e=>e.type==='touchend'),wheel=m.events.some(e=>e.type==='wheel'),keys=m.events.some(e=>e.type==='keydown'&&(e.key==='Enter'||e.key===' '||e.key==='Tab'));
+ const changed=new Set([m.start.selected,...observed.map(x=>x.selected),...m.events.map(x=>x.selected)].filter(x=>x!==undefined)).size>1;
+ const contactVisible=Boolean(b&&b.top>=-2&&b.bottom<=w.innerHeight+2);
+ const successfulGestures=m.gestures.filter(g=>g.settled===true&&!g.interrupted&&g.after===(g.before+(g.dx<0?1:titles.length-1))%titles.length);
+ const touchSwipe=successfulGestures.some(g=>g.type==='touch'&&g.primary);
+ const mouseDrag=successfulGestures.some(g=>g.type==='mouse'&&g.primary&&g.button===0);
+ const keyboardSelection=m.keyboardActivations.some(g=>g.after===g.expected&&g.before!==g.after);
+ const result=cancelled?'INTERRUPTED':(changed&&contactVisible&&(successfulGestures.length||keys||wheel))?'PASS':'UNVERIFIED';
+ put(m.width,result,'Trusted manual observation',{start:m.start,end:{at:now(),y:r(w.scrollY),selected:current()[0]},touchSequenceObserved:touch,trustedTouchSwipeConfirmed:touchSwipe,trustedPrimaryLeftMouseDragConfirmed:mouseDrag,trustedWheel:wheel,trustedKeyboard:keys,trustedKeyboardSelectorConfirmed:keyboardSelection,changed,contactVisible,gestures:m.gestures,keyboardActivations:m.keyboardActivations,events:m.events,
+ note:touchSwipe?'Trusted horizontal touch movement in the stage and matching cyclic project change observed.':'No verified trusted touch swipe. Physical touchscreen/single-finger gesture remains unverified; other trusted controls are distinct evidence.'});
+ running=null;toggle(false);controls.finish.disabled=true;state.textContent='Manual observation recorded. No synthetic input is counted as a swipe.';
+}
+controls.matrix.onclick=runMatrix;controls.native.onclick=startManual;controls.finish.onclick=()=>finishManual(false);
+controls.stop.onclick=()=>{if(manual){finishManual(true);return}if(running)running.aborted=true;state.textContent='Stopping…'};
+controls.download.onclick=()=>{const b=new Blob([JSON.stringify({schema:1,revision,method:'local read-only actual DOM and separate trusted gesture observation',rows},null,2)],{type:'application/json'}),url=URL.createObjectURL(b),a=document.createElement('a');a.href=url;a.download='mobile-orbit-qa-receipts.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+</script></body></html>

@@ -4,8 +4,7 @@
 //   http://localhost:3000/api/preview-emails?t=reply    -> auto-reply
 //
 // Edit anything under emails/ and refresh. Never served in production.
-import { createElement } from 'react';
-import { render } from '@react-email/render';
+import { renderEmail } from '@/emails/render';
 import { ContactAutoReply } from '@/emails/ContactAutoReply';
 import { ContactNotification } from '@/emails/ContactNotification';
 
@@ -20,21 +19,21 @@ const SAMPLE = {
 
 export async function GET(request: Request) {
   if (process.env.NODE_ENV === 'production') {
-    return new Response('Not found', { status: 404 });
+    return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
   }
 
   const which = new URL(request.url).searchParams.get('t');
 
   const element =
     which === 'reply'
-      ? createElement(ContactAutoReply, {
+      ? ContactAutoReply({
           name: SAMPLE.name,
           subject: SAMPLE.subject,
           message: SAMPLE.message,
         })
-      : createElement(ContactNotification, SAMPLE);
+      : ContactNotification(SAMPLE);
 
-  return new Response(await render(element), {
-    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+  return new Response(renderEmail(element), {
+    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },
   });
 }

@@ -1,11 +1,24 @@
 
 import type { Metadata } from "next";
 import localFont from "next/font/local";
+import Script from "next/script";
 import "./globals.css";
+import "./original-finishing.css";
 import { ScrollProgress } from "@/components/ui/ScrollProgress";
 import { SmoothScrollProvider } from "@/components/ui/SmoothScrollProvider";
 import { LazyMotionProvider } from "@/components/ui/LazyMotionProvider";
 import { PortfolioLoader } from "@/components/ui/PortfolioLoader";
+
+// A blocked script must not hide native links behind the unhydrated 0% intro.
+// No requests, cookies or user data: a tiny, bounded progressive-enhancement flag.
+const startupGuard = "document.documentElement.setAttribute('data-portfolio-starting','');setTimeout(function(){document.documentElement.removeAttribute('data-portfolio-starting')},8000)";
+
+// Next's route-prefetch module constructs IntersectionObserver at import
+// time. Some WebViews/privacy tools expose a broken constructor rather than
+// removing the API. Treat that actual failure as unavailable before Next
+// imports: no shim, fake visibility, or bypass of the visitor's restriction.
+// The visible, working native API is never overwritten or patched.
+const viewportBootstrapGuard = "(function(){var Native=window.IntersectionObserver;if(typeof Native!=='function')return;var probe=null,failed=false;try{probe=new Native(function(){},{rootMargin:'200px'});probe.observe(document.createElement('span'))}catch(e){failed=true}finally{if(probe)try{probe.disconnect()}catch(e){failed=true}}if(failed){try{window.IntersectionObserver=undefined}catch(e){}if(typeof window.IntersectionObserver==='function')try{Object.defineProperty(window,'IntersectionObserver',{value:undefined,writable:true,configurable:true})}catch(e){}}})()";
 
 const geist = localFont({
   src: "../public/fonts/Geist-Variable.woff2",
@@ -56,8 +69,8 @@ export const metadata: Metadata = {
     images: ["/og-banner.png"],
   },
   robots: {
-    index: true,
-    follow: true,
+    index: process.env.NEXT_PUBLIC_PORTFOLIO_PREVIEW !== "1",
+    follow: process.env.NEXT_PUBLIC_PORTFOLIO_PREVIEW !== "1",
   },
   icons: {
     icon: "/favicon.ico",
@@ -74,10 +87,10 @@ const jsonLd = {
   name: "Arnav Pratap",
   url: "https://arnavpratap.tech",
   jobTitle: "Full-Stack & AI Engineer",
-  alumniOf: [
-    { "@type": "CollegeOrUniversity", name: "Vellore Institute of Technology" },
-    { "@type": "CollegeOrUniversity", name: "Indian Institute of Technology, Patna" },
-  ],
+  // Match the visible portfolio: VIT is the university; IIT Patna is internship
+  // experience, not a second claimed degree or a current employment relationship.
+  affiliation: { "@type": "CollegeOrUniversity", name: "Vellore Institute of Technology" },
+  description: "CSE student at VIT and two-time research intern at IIT Patna.",
   sameAs: [
     "https://github.com/Arnavpratap2004",
     "https://www.linkedin.com/in/arnavpratap2004/",
@@ -93,6 +106,7 @@ export default function RootLayout({
   return (
     <html lang="en" className="dark" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: startupGuard }} />
         {/* JSON-LD structured data for Google rich results */}
         <script
           type="application/ld+json"
@@ -100,7 +114,19 @@ export default function RootLayout({
         />
       </head>
       <body className={`${geist.variable} ${geist.className} overflow-x-hidden`} suppressHydrationWarning>
+        <Script id="portfolio-viewport-availability" strategy="beforeInteractive">{viewportBootstrapGuard}</Script>
         <PortfolioLoader />
+        {/* No additional panel enters the normal hero. Only a stalled or blocked script
+            connection reveals a small, HTML-only route to the original public materials. */}
+        <aside className="portfolio-startup-help" aria-label="Portfolio loading help">
+          <p><strong>Arnav Pratap</strong> · Full-Stack &amp; AI Engineer</p>
+          <p>The interactive portfolio hasn’t loaded. You can still open my work.</p>
+          <nav aria-label="Direct portfolio links">
+            <a href="/Arnav_Resume.pdf">Résumé</a>
+            <a href="https://github.com/Arnavpratap2004">GitHub projects</a>
+            <a href="mailto:arnavpratap2003@gmail.com">Email Arnav</a>
+          </nav>
+        </aside>
         {/* Skip-to-content for keyboard/screen reader users */}
         <a
           href="#main-content"

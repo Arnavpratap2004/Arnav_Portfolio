@@ -1,0 +1,142 @@
+/* Finishing pass over the original photographic, violet-and-cyan portfolio.
+   All optical surfaces are CSS gradients, not covered-up replacement art or full-screen filters. */
+
+/* Original glass cells stay visible around the writing, but not at the same contrast as it. */
+.arsenal-chapter-light{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 28rem 14rem at 50% 13rem,rgba(5,8,17,.83),rgba(5,8,17,.42) 50%,transparent 95%),linear-gradient(90deg,rgba(5,10,22,.22),transparent 26%,transparent 74%,rgba(5,10,22,.22));}
+.arsenal-heading{position:relative;isolation:isolate}
+.arsenal-heading h2{letter-spacing:-.051em;line-height:1.06;text-wrap:balance}
+.arsenal-heading p{color:#b8c1d1;letter-spacing:.12em}
+.arsenal-instruction{color:#cbacf5}
+.arsenal-stat{border-color:rgba(188,200,229,.19);background:linear-gradient(150deg,rgba(27,30,50,.75),rgba(12,18,30,.65));box-shadow:inset 0 1px 0 rgba(255,255,255,.045),0 4px 14px rgba(2,7,16,.16)}
+.arsenal-stat>span:last-child{color:#bec7d6}
+.arsenal-section .skill-card{background:radial-gradient(ellipse at 0% 0%,color-mix(in srgb,var(--accent) 9%,transparent),transparent 53%),linear-gradient(143deg,rgba(19,29,44,.93),rgba(9,16,29,.81) 64%,rgba(13,20,34,.9));border-color:rgba(158,176,204,.24);box-shadow:inset 0 1px 0 rgba(235,242,255,.07),inset 0 -1px 0 rgba(175,192,216,.055),0 13px 33px -17px rgba(0,0,0,.66)}
+.arsenal-section .skill-card:focus-within,.arsenal-section .skill-card:hover{border-color:color-mix(in srgb,var(--accent) 50%,#516074);box-shadow:inset 0 1px 0 rgba(235,242,255,.11),0 11px 44px -20px color-mix(in srgb,var(--accent) 27%,transparent)}
+.arsenal-section .skill-card .accent-hairline{inset-inline:9%;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--accent) 75%,white) 28%,color-mix(in srgb,var(--accent) 35%,transparent) 57%,transparent);opacity:.85}
+.skill-heading{padding-bottom:.8rem;margin-bottom:.55rem;border-bottom:1px solid rgba(164,188,222,.14)}
+.skill-heading .skill-domain-name{font-weight:580;letter-spacing:-.025em}
+.skill-label{color:#bac5d8;line-height:1.25}
+.skill-entry:hover,.skill-entry:focus-within{background:linear-gradient(130deg,color-mix(in srgb,var(--accent) 9%,#172136),#111a29)}
+@media(min-width:640px){.skill-heading{padding-bottom:1.02rem;margin-bottom:.72rem}}
+@media(max-width:639px){.arsenal-chapter-light{background:radial-gradient(ellipse 17rem 13rem at 50% 8rem,rgba(7,10,22,.76),transparent 97%)}.arsenal-heading h2{letter-spacing:-.045em}.arsenal-heading p{font-size:.7rem;letter-spacing:.085em}}
+
+/* One coherent physical surface, still the same six artworks and same six-sided orbital path. */
+/* Clip projected artwork without creating a nested scroll position when controls receive focus. */
+.orbit-viewport{overflow:hidden;overflow:clip}
+.orbit-face{background:#0b1020;isolation:isolate}
+.orbit-glazing{background:linear-gradient(180deg,rgba(8,13,28,.16) 0%,rgba(9,11,22,.07) 23%,rgba(9,9,19,.09) 40%,rgba(5,6,15,.67) 74%,rgba(4,6,13,.96) 100%),linear-gradient(113deg,rgba(204,212,255,.08),transparent 29%,transparent 80%,rgba(136,115,211,.09));}
+.orbit-face:hover .orbit-glazing,.orbit-face:focus-visible .orbit-glazing{background:linear-gradient(180deg,rgba(6,8,18,.19),rgba(6,8,18,.34) 30%,rgba(5,7,16,.82) 62%,rgba(4,6,13,.99))}
+.orbit-polished-edge{box-shadow:inset 0 0 0 1px rgba(219,222,248,.33),inset 0 1.25px 0 rgba(249,245,255,.42),inset 0 -2px 1px rgba(78,89,132,.55),inset 1px 0 0 rgba(134,201,238,.23);z-index:1}
+.orbit-source-label{background:rgba(8,17,30,.84);color:#c3e8ed;font-size:8.5px;letter-spacing:.11em}
+.orbit-project-title{letter-spacing:-.032em;line-height:1.11;text-wrap:balance;text-shadow:0 2px 14px rgba(4,7,16,.72)}
+.orbit-folio,.archive-folio{font:550 9px/1.2 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.065em;font-variant-numeric:tabular-nums;color:#f3f3fb;background:rgba(9,15,29,.85);border:1px solid rgba(224,232,255,.28);border-radius:4px;display:inline-flex;align-items:center;justify-content:center;gap:.29rem;padding:.29rem .4rem}
+.orbit-folio{position:absolute;top:1.03rem;right:1.03rem}.orbit-folio i,.archive-folio i,.orbit-counter i{font-style:normal;color:#a8b2ca}
+.orbit-archive-link{display:inline-flex;align-items:center;justify-content:center;gap:.43rem;font-size:12px;color:#d7d4e8;text-decoration:none!important}.orbit-archive-link svg{color:#bba8f1}.orbit-archive-link:hover,.orbit-archive-link:focus-visible{text-decoration:underline!important;text-underline-offset:4px}
+.orbit-index{position:absolute;z-index:112;left:clamp(16px,3vw,54px);bottom:max(18px,env(safe-area-inset-bottom));display:inline-flex;align-items:center;gap:11px;padding:0px 9px 0 13px;min-height:44px;border:1px solid rgba(178,185,213,.23);border-radius:99px;background:linear-gradient(130deg,rgba(25,31,51,.95),rgba(10,13,25,.88));box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 5px 24px rgba(0,0,0,.35);color:#e4e9f5}
+.orbit-counter{font:550 11px/1 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:nowrap;letter-spacing:.045em;font-variant-numeric:tabular-nums}.orbit-counter i{margin-inline:.23rem;color:#79869f}.orbit-index-buttons{display:flex;align-items:center;border-left:1px solid rgba(189,196,219,.22);padding-left:4px}
+.orbit-index-buttons button{display:inline-grid;place-items:center;width:26px;height:44px;position:relative;outline-offset:-2px;border-radius:10px}.orbit-index-buttons button span{height:3px;width:10px;border-radius:99px;background:#7d859d;transition:width .18s ease,background-color .18s ease,box-shadow .18s ease}
+.orbit-index-buttons button[aria-current] span{width:20px;background:#ccabff;box-shadow:0 0 6px rgba(167,123,249,.35)}.orbit-index-buttons button:hover span{background:#ede8ff}.orbit-index-buttons button:focus-visible{outline:2px solid #d4c8ff}
+@media(pointer:coarse){.orbit-index-buttons button{width:44px}}
+@media(max-height:570px){.orbit-index{bottom:7px;left:12px}.orbit-index-buttons button{height:36px}.orbit-index{min-height:36px}}
+
+/* Finite native scroll corridor: five traversals and short rests at both ends.
+   svh avoids geometry changes when the phone browser's toolbar expands/collapses. */
+.orbit-compact-section{height:360svh}
+/* Preserve the authored desktop heading at rest. The same floating glass
+   navigation can reappear across its title on upward scroll; clear that strip
+   without touching the 3D path. Only short desktop windows get smaller
+   original card planes, so controls, artwork and title can coexist. */
+@media(min-width:768px){
+ .orbit-viewport:not(.orbit-compact-stage) .orbit-heading{transition:top .22s cubic-bezier(.22,1,.36,1)}
+ main:has(#portfolio-navigation:not([inert])) .orbit-viewport:not(.orbit-compact-stage) .orbit-heading{top:102px}
+}
+@media(min-width:768px) and (max-height:635px){
+ .orbit-viewport:not(.orbit-compact-stage) .orbit-heading h2{font-size:clamp(1.6rem,5vh,2.2rem);line-height:1.12}
+ .orbit-viewport:not(.orbit-compact-stage) [data-vortex-index]{width:min(420px,max(190px,calc(100svh - 190px)))}
+}
+.orbit-compact-stage{height:100svh}
+.orbit-compact-track{touch-action:pan-y pinch-zoom}
+.orbit-card-compact{width:min(75vw,60svh,calc(83.7% - 26.8px));max-width:320px}
+@media(min-width:768px){.orbit-card-compact{width:min(42vw,60svh);max-width:380px}}
+/* The fixed mobile nav reveals on reverse scroll. Keep the sticky scene's
+   own title + content links readable under it without changing document
+   height, rotating the cards, or adding a carousel control. */
+.orbit-compact-stage .orbit-heading{top:max(32px,calc(env(safe-area-inset-top) + 14px));isolation:isolate;transition:top .22s cubic-bezier(.22,1,.36,1)}
+.orbit-compact-stage .orbit-heading::before{content:"";position:absolute;z-index:-1;inset:-26px -10% -16px;pointer-events:none;background:radial-gradient(ellipse at 50% 45%,rgba(6,9,15,.89) 10%,rgba(6,9,15,.62) 47%,transparent 78%);}
+main:has(#portfolio-navigation:not([inert])) .orbit-compact-stage .orbit-heading{top:calc(82px + env(safe-area-inset-top))}
+@media(min-width:640px){main:has(#portfolio-navigation:not([inert])) .orbit-compact-stage .orbit-heading{top:98px}}
+@media(max-height:570px){.orbit-compact-stage .orbit-heading h2{font-size:1.6rem;line-height:1.12}}
+/* The heading’s blurred, positioned backplate must stay behind both utilities,
+   not dim the unfiltered reading-view button in the normal painting order. */
+.orbit-compact-stage .orbit-utility-row{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:0 4px;margin-top:6px}
+.orbit-compact-stage .orbit-heading .orbit-archive-link,.orbit-compact-stage .orbit-heading .orbit-list-link{margin:0;font-size:12px;font-weight:500;color:#ded9ec;text-shadow:0 1px 5px #06090f;letter-spacing:.002em}
+.orbit-compact-stage .orbit-heading .orbit-list-link{text-decoration-color:#b1a3c1}
+.orbit-compact-stage .orbit-caption{padding:12px 13px}
+.orbit-compact-stage .orbit-caption>span{font-size:9px;margin-bottom:5px;padding:2px 7px;letter-spacing:.05em}
+.orbit-compact-stage .orbit-project-title{font-size:clamp(17px,4.9vw,23px);line-height:1.08;letter-spacing:-.035em}
+.orbit-compact-stage .orbit-folio{top:10px;right:10px;font-size:9px;letter-spacing:.045em}
+.orbit-compact-stage .orbit-source-label{top:10px;left:10px;max-width:calc(100% - 68px);padding:3px 6px;font-size:8.5px;letter-spacing:.04em}
+.orbit-compact-stage .orbit-polished-edge{box-shadow:inset 0 0 0 1px rgba(218,221,246,.33),inset 0 1.3px 0 rgba(248,245,255,.48),inset 1px 0 0 rgba(147,206,239,.28),inset -1px 0 0 rgba(158,139,215,.24),inset 0 -2px 1px rgba(65,76,115,.65)}
+.orbit-compact-stage .orbit-face:hover .orbit-glazing,.orbit-compact-stage .orbit-face:focus-visible .orbit-glazing{background:linear-gradient(180deg,rgba(8,13,28,.15),rgba(5,7,16,.10) 45%,rgba(5,6,15,.64) 75%,rgba(4,6,13,.97))}
+/* Instructions only: no arrows, dot controls, buttons or touch handlers to rotate.
+   Keep the cue clear of the projected cards without painting a new panel. */
+.orbit-scroll-guide{position:absolute;z-index:112;bottom:max(18px,calc(env(safe-area-inset-bottom) + 8px));left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:5px;white-space:nowrap;pointer-events:none;color:#d8d1e7;font:500 12px/1.15 system-ui,sans-serif;text-shadow:0 1px 8px #06090f,0 2px 18px #06090f}
+.orbit-scroll-guide .orbit-counter{color:#ede8ff;font-size:11px}
+.orbit-scroll-guide svg{color:#bba8f1}
+.orbit-list-link{color:#bcb6d0;text-decoration-color:#8e849e}
+/* The existing stacked/mobile catalog: preserve the colour-coded chips and photographs,
+   while giving small type and the image-to-caption joint a consistent material and hierarchy. */
+.archive-study{background:linear-gradient(158deg,#171a29 0%,#0d1220 48%,#0b1020 100%);border-color:#31394d;box-shadow:inset 0 1px 0 #ffffff12,0 13px 34px -19px #0009}
+.archive-study .archive-folio{position:absolute;z-index:21;top:.82rem;left:.85rem;pointer-events:none}
+.archive-badge{color:#ffedc5;background:linear-gradient(135deg,rgba(38,27,17,.94),rgba(64,40,20,.93));border:1px solid #d7a76699;box-shadow:inset 0 1px 0 #fdd49a29}
+.archive-study .archive-study-title{font-weight:650;font-size:clamp(1.15rem,1rem + .45vw,1.38rem);letter-spacing:-.034em;line-height:1.24;text-wrap:balance}
+.archive-tech{background:#1e2638;border-color:#374156;color:#dce1eb}
+.archive-description{font-size:.85rem;line-height:1.6;color:#bbc6d7}
+.archive-study .archive-description+button,.archive-study button[aria-expanded]{text-underline-offset:4px}
+@media(prefers-reduced-motion:reduce){.orbit-index button span,.archive-study,.arsenal-section .skill-card,.orbit-viewport .orbit-heading{transition:none!important}}
+@media(forced-colors:active){.orbit-index,.orbit-face,.archive-study,.arsenal-section .skill-card{border:1px solid CanvasText}.orbit-index-buttons button span{background:ButtonText}.orbit-index-buttons button[aria-current] span{background:Highlight}.orbit-index-buttons button:focus-visible{outline-color:Highlight}}
+
+
+/* Mobile micro-alignment: the existing glass surfaces, names and hit areas.
+   Center partial rows without changing visual order or hiding any skill. */
+@media (max-width: 639px) {
+ .skill-tiles { grid-template-columns: repeat(6,minmax(0,1fr)); }
+ .skill-tiles > .skill-entry { grid-column: span 2; min-width:0; }
+ .skill-tiles > .skill-entry:nth-child(3n+1):last-child { grid-column:3 / span 2; }
+ .skill-tiles > .skill-entry:nth-child(3n+1):nth-last-child(2) { grid-column:2 / span 2; }
+ #portfolio-navigation { width:max-content; max-width:calc(100% - max(4px,env(safe-area-inset-left)) - max(4px,env(safe-area-inset-right))); left:max(4px,env(safe-area-inset-left));right:max(4px,env(safe-area-inset-right));justify-content:flex-start;justify-content:safe center; }
+ #portfolio-navigation > a { flex-shrink:0; }
+ .contact-email-row { padding-inline:8px; gap:6px; }
+ .contact-email-icon { width:28px;height:28px; }
+ .contact-copy-action { flex:0 0 64px; width:64px;padding-inline:6px; }
+}
+@media (max-width: 360px) {
+ .arsenal-stat { padding-inline:3px;min-width:0; }
+ .arsenal-stat > span:last-child { letter-spacing:.02em;max-width:100%; }
+ .skill-tiles > .skill-entry { padding-inline:3px; }
+ #portfolio-navigation { padding-inline:4px;gap:0; }
+ #portfolio-navigation .portfolio-nav-resume { padding-inline:4px; }
+ #portfolio-navigation .portfolio-nav-resume > span.relative { gap:2px; }
+}
+@media (max-width: 375px) {
+ .timeline-highlight { padding-inline:8px;gap:6px;line-height:1.43; }
+ .career-timeline .timeline-card { padding-left:40px; }
+ .career-timeline .timeline-connector { width:20px; }
+ .career-timeline .timeline-panel-content { padding:16px; }
+ .career-timeline .timeline-period { padding-inline:10px;letter-spacing:.075em; }
+}
+@media (max-width: 1023px) {
+ .contact-composition { padding-top:calc(80px + env(safe-area-inset-top)); }
+ .contact-fidelity :is(input,textarea,button,a) { scroll-margin-block:76px 20px; }
+}
+@media (pointer:coarse), (max-width:1023px) and (max-height:500px) and (orientation:landscape) {
+ .contact-editable { font-size:16px; }
+ .contact-social-action,.footer-social-action { min-width:44px;min-height:44px; }
+ .contact-copy-action,.contact-download-action { min-height:44px; }
+}
+@media (min-width: 640px) and (max-width:1023px) and (max-height:500px) and (orientation:landscape) {
+ #portfolio-navigation { top:max(8px,calc(env(safe-area-inset-top) + 6px));max-width:calc(100% - max(8px,env(safe-area-inset-left)) - max(8px,env(safe-area-inset-right)));padding-block:5px; }
+ #portfolio-navigation > a { min-height:44px; }
+}
+@media (min-width:640px) and (pointer:coarse), (min-width:640px) and (max-width:1023px) and (max-height:500px) and (orientation:landscape) {
+ .contact-copy-action { flex:0 0 74px;width:74px;padding-inline:8px; }
+}

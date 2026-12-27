@@ -1,7 +1,8 @@
 "use client"
 
 import { Mesh, Program, Renderer, Triangle } from "ogl"
-import { memo, useEffect, useRef, useState } from "react"
+import { decorativeRenderer, decorativeSize, disposeDecorative, watchDecorativeScene } from "@/lib/decorative-renderer.mjs";
+import { memo, useEffect, useRef } from "react"
 
 interface LineWavesProps {
   speed?: number
@@ -165,31 +166,24 @@ function LineWavesComponent({
   mouseInfluence = 2.0,
 }: LineWavesProps) {
   const containerRef = useRef<HTMLDivElement>(null)
-  const rafIdRef = useRef<number | null>(null)
-  const pointerRafRef = useRef<number | null>(null)
-  const mountedRef = useRef(false)
-  const [reduceMotion, setReduceMotion] = useState(false)
-
-  useEffect(() => {
-    if (typeof window === "undefined") return
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)")
-    const update = () => setReduceMotion(mq.matches)
-    update()
-    mq.addEventListener("change", update)
-    return () => mq.removeEventListener("change", update)
-  }, [])
-
   useEffect(() => {
     if (!containerRef.current) return
-    if (reduceMotion) return
     const container = containerRef.current
-    // PERF: Guard OGL RAF and pointer callbacks after unmount.
-    mountedRef.current = true
+    // The shared gate selects the original wave still for reduced motion/
+    // data saving and does not allocate an OGL surface offscreen.
+    return watchDecorativeScene(container, visibility => {
+    // These frame IDs belong only to this OGL resource lease.
+    let rafId: number | null = null
+    let pointerRafId: number | null = null
     // PERF: dpr pinned to 1 — this is a soft decorative wave field; device-pixel rendering
     // would multiply fragment-shader fill cost for no visible gain.
-    const renderer = new Renderer({ alpha: true, premultipliedAlpha: false, dpr: 1 })
+    // The installed OGL renderer has no context restoration of program/buffer handles.
+    // Keep the exact still after a loss; a later fresh mount creates fresh GPU resources.
+    const createdSurface = decorativeRenderer(container, () => new Renderer({ alpha: true, premultipliedAlpha: false, dpr: 1 }), r => r.gl?.canvas, { restoresContext: false })
+    if (!createdSurface) return
+    const surface = createdSurface
+    const renderer = surface.renderer
     const gl = renderer.gl
-    gl.clearColor(0, 0, 0, 0)
     // PERF: 30fps cap for the slow-moving waves — halves full-section fragment work so page scroll keeps the GPU.
     const frameIntervalMs = 1000 / 30
     // PERF: While scrolling, keep the waves alive but at a reduced ~20fps instead of freezing them —
@@ -199,23 +193,28 @@ function LineWavesComponent({
     // PERF: During scroll, drop the internal render resolution to half (quarter the fragment fill)
     // so the full-screen wave shader fits the tight scroll frame budget on integrated GPUs. The
     // soft gradient waves hide the upscaling. Toggled only on scroll-start / scroll-end.
-    let lowResActive = false
+    let lowResActive = document.documentElement.classList.contains("is-scrolling")
+    renderer.dpr = lowResActive ? 0.5 : 1
 
     const currentMouse = [0.5, 0.5]
     let targetMouse = [0.5, 0.5]
     let pendingPointer: { clientX: number; clientY: number } | null = null
     let lastPointerTime = 0
+    let active = true
+    let needsResize = true
+    let drawnWidth = 0, drawnHeight = 0, drawnDpr = 0
+    const canDraw = () => active && visibility.visible() && surface.available()
 
     function updatePointer(clientX: number, clientY: number) {
       const rect = gl.canvas.getBoundingClientRect()
       targetMouse = [
-        (clientX - rect.left) / rect.width,
-        1.0 - (clientY - rect.top) / rect.height,
+        (clientX - rect.left) / Math.max(1, rect.width),
+        1.0 - (clientY - rect.top) / Math.max(1, rect.height),
       ]
     }
 
     function shouldHandlePointer() {
-      if (!visible) return false
+      if (!canDraw()) return false
       const now = performance.now()
       if (now - lastPointerTime < 16) return false
       lastPointerTime = now
@@ -224,14 +223,14 @@ function LineWavesComponent({
 
     function schedulePointerUpdate(clientX: number, clientY: number) {
       pendingPointer = { clientX, clientY }
-      if (pointerRafRef.current !== null) return
+      if (pointerRafId !== null) return
 
       // PERF: Coalesce pointer layout reads into one RAF so move events never force sync measurement.
-      pointerRafRef.current = requestAnimationFrame(() => {
-        pointerRafRef.current = null
+      pointerRafId = requestAnimationFrame(() => {
+        pointerRafId = null
         const point = pendingPointer
         pendingPointer = null
-        if (!point || !mountedRef.current || !visible) return
+        if (!point || !canDraw()) return
         updatePointer(point.clientX, point.clientY)
       })
     }
@@ -251,9 +250,14 @@ function LineWavesComponent({
       targetMouse = [0.5, 0.5]
     }
 
-    const geometry = new Triangle(gl)
+    let geometry: Triangle | undefined
+    let candidateProgram: Program | undefined
+    let candidateMesh: Mesh | undefined
     const rotationRad = (rotation * Math.PI) / 180
-    const program: Program = new Program(gl, {
+    try {
+      gl.clearColor(0, 0, 0, 0)
+      geometry = new Triangle(gl)
+      candidateProgram = new Program(gl, {
       vertex: vertexShader,
       fragment: fragmentShader,
       uniforms: {
@@ -280,63 +284,105 @@ function LineWavesComponent({
         uMouseInfluence: { value: mouseInfluence },
         uEnableMouse: { value: enableMouseInteraction },
       },
-    })
+      })
+      // Program constructor only logs link failures; don't keep a blank invalid canvas.
+      if (!gl.getProgramParameter(candidateProgram.program, gl.LINK_STATUS)) throw new Error("Wave program unavailable")
+      candidateMesh = new Mesh(gl, { geometry, program: candidateProgram })
+      container.appendChild(gl.canvas)
+    } catch {
+      surface.unavailable()
+      surface.dispose()
+      disposeDecorative(
+        () => { if (container.contains(gl.canvas)) container.removeChild(gl.canvas) },
+        () => geometry?.remove(),
+        () => candidateProgram?.remove(),
+        () => { if (candidateProgram) gl.deleteShader(candidateProgram.vertexShader) },
+        () => { if (candidateProgram) gl.deleteShader(candidateProgram.fragmentShader) },
+        () => gl.getExtension("WEBGL_lose_context")?.loseContext(),
+      )
+      return
+    }
+    const program = candidateProgram
+    const mesh = candidateMesh
 
     let resizeTimeout: ReturnType<typeof setTimeout> | undefined
+    let resizeObserver: ResizeObserver | null = null
+    let unsubscribeVisibility = () => {}
+    function cancelResize() {
+      if (resizeTimeout !== undefined) clearTimeout(resizeTimeout)
+      resizeTimeout = undefined
+    }
     function resize() {
-      renderer.setSize(container.offsetWidth, container.offsetHeight)
-      program.uniforms.uResolution.value = [
-        gl.canvas.width,
-        gl.canvas.height,
-        gl.canvas.width / gl.canvas.height,
-      ]
-    }
-    function handleResize() {
-      if (resizeTimeout) clearTimeout(resizeTimeout)
-      resizeTimeout = setTimeout(resize, 150)
-    }
-    window.addEventListener("resize", handleResize, { passive: true })
-    resize()
-
-    const mesh = new Mesh(gl, { geometry, program })
-    container.appendChild(gl.canvas)
-
-    if (enableMouseInteraction) {
-      // Listen on window so mouse interaction still works when the canvas is
-      // behind other content (e.g. fixed-position background usage).
-      window.addEventListener("pointermove", handlePointerMove, { passive: true })
-      window.addEventListener("touchmove", handleTouchMove, { passive: true })
-      window.addEventListener("mouseleave", handleMouseLeave, { passive: true })
-    }
-
-    let visible = true
-
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          visible = e.isIntersecting
-          if (visible && rafIdRef.current === null) {
-            rafIdRef.current = requestAnimationFrame(update)
-          }
-        }
-      },
-      { threshold: 0 }
-    )
-    io.observe(container)
-
-    function update(time: number) {
-      // PERF: Bail out before drawing if unmounted or off-screen.
-      if (!mountedRef.current || !visible) {
-        rafIdRef.current = null
+      if (!canDraw()) { needsResize = true; return }
+      cancelResize()
+      const size = decorativeSize(container, 1)
+      if (size.width === drawnWidth && size.height === drawnHeight && renderer.dpr === drawnDpr) {
+        needsResize = false
         return
       }
-      rafIdRef.current = requestAnimationFrame(update)
-      const scrolling = document.documentElement.classList.contains("is-scrolling")
-      // While scrolling: keep drifting but at half resolution + ~20fps so scroll stays smooth.
+      try {
+        surface.invalidate()
+        renderer.setSize(size.width, size.height)
+        drawnWidth = size.width
+        drawnHeight = size.height
+        drawnDpr = renderer.dpr
+        program.uniforms.uResolution.value = [
+          gl.canvas.width,
+          gl.canvas.height,
+          gl.canvas.width / Math.max(1, gl.canvas.height),
+        ]
+        needsResize = false
+        // OGL resize clears the canvas. The very next actual draw must bypass
+        // the frame-rate cap so a resolution step never flashes a blank frame.
+        lastRenderTime = -Infinity
+      } catch {
+        surface.unavailable()
+      }
+    }
+    function handleResize() {
+      if (!active) return
+      needsResize = true
+      cancelResize()
+      if (canDraw()) resizeTimeout = setTimeout(resize, 150)
+    }
+    function setResolution(scrolling: boolean) {
       if (scrolling !== lowResActive) {
         lowResActive = scrolling
         renderer.dpr = scrolling ? 0.5 : 1
+        needsResize = true
+      }
+    }
+
+    const stop = () => {
+      if (rafId !== null) cancelAnimationFrame(rafId)
+      if (pointerRafId !== null) cancelAnimationFrame(pointerRafId)
+      rafId = null
+      pointerRafId = null
+      pendingPointer = null
+      cancelResize()
+    }
+    const refresh = () => {
+      if (!canDraw()) { stop(); return }
+      setResolution(document.documentElement.classList.contains("is-scrolling"))
+      const size = decorativeSize(container, 1)
+      if (needsResize || size.width !== drawnWidth || size.height !== drawnHeight) resize()
+      if (canDraw() && rafId === null) rafId = requestAnimationFrame(update)
+    }
+
+    function update(time: number) {
+      // PERF: Bail out before drawing if unmounted or off-screen.
+      if (!canDraw()) {
+        rafId = null
+        return
+      }
+      rafId = requestAnimationFrame(update)
+      const scrolling = document.documentElement.classList.contains("is-scrolling")
+      // While scrolling: keep drifting but at half resolution + ~20fps so scroll stays smooth.
+      const resolutionChanged = scrolling !== lowResActive
+      setResolution(scrolling)
+      if (resolutionChanged) {
         resize()
+        if (!canDraw()) return
       }
       const interval = scrolling ? scrollFrameIntervalMs : frameIntervalMs
       if (time - lastRenderTime < interval - 1) return
@@ -353,29 +399,47 @@ function LineWavesComponent({
         program.uniforms.uMouse.value[1] = 0.5
       }
 
-      renderer.render({ scene: mesh })
+      surface.draw(() => renderer.render({ scene: mesh }))
     }
-    rafIdRef.current = requestAnimationFrame(update)
-
-    return () => {
-      mountedRef.current = false
-      if (rafIdRef.current !== null) cancelAnimationFrame(rafIdRef.current)
-      io.disconnect()
+    const release = () => {
+      if (!active) return
+      active = false
+      surface.dispose()
+      stop()
+      unsubscribeVisibility()
+      disposeDecorative(() => resizeObserver?.disconnect())
       window.removeEventListener("resize", handleResize)
-      if (resizeTimeout) clearTimeout(resizeTimeout)
-      if (pointerRafRef.current !== null) {
-        // PERF: Cancel any queued pointer measurement before the canvas is removed.
-        cancelAnimationFrame(pointerRafRef.current)
-        pointerRafRef.current = null
-      }
       if (enableMouseInteraction) {
         window.removeEventListener("pointermove", handlePointerMove)
         window.removeEventListener("touchmove", handleTouchMove)
         window.removeEventListener("mouseleave", handleMouseLeave)
       }
-      if (container.contains(gl.canvas)) container.removeChild(gl.canvas)
-      gl.getExtension("WEBGL_lose_context")?.loseContext()
+      disposeDecorative(
+        () => { if (container.contains(gl.canvas)) container.removeChild(gl.canvas) },
+        () => geometry.remove(),
+        () => program.remove(),
+        () => gl.deleteShader(program.vertexShader),
+        () => gl.deleteShader(program.fragmentShader),
+        () => gl.getExtension("WEBGL_lose_context")?.loseContext(),
+      )
     }
+    surface.onChange(state => { if (state === "failed") release() })
+    try {
+      resizeObserver = new ResizeObserver(handleResize)
+      resizeObserver.observe(container)
+      unsubscribeVisibility = visibility.onVisibility(refresh)
+      window.addEventListener("resize", handleResize, { passive: true })
+      if (enableMouseInteraction) {
+        window.addEventListener("pointermove", handlePointerMove, { passive: true })
+        window.addEventListener("touchmove", handleTouchMove, { passive: true })
+        window.addEventListener("mouseleave", handleMouseLeave, { passive: true })
+      }
+      refresh()
+    } catch {
+      surface.unavailable()
+    }
+    return release
+    })
   }, [
     speed,
     innerLineCount,
@@ -390,20 +454,9 @@ function LineWavesComponent({
     color3,
     enableMouseInteraction,
     mouseInfluence,
-    reduceMotion,
   ])
 
-  if (reduceMotion) {
-    return (
-      <div
-        ref={containerRef}
-        className="h-full w-full bg-[radial-gradient(ellipse_at_center,rgba(215,119,87,0.08),transparent_60%)]"
-        aria-hidden
-      />
-    )
-  }
-
-  return <div ref={containerRef} className="h-full w-full" />
+  return <div ref={containerRef} data-original-scene="waves" aria-hidden="true" className="h-full w-full" />
 }
 
 export default memo(LineWavesComponent);

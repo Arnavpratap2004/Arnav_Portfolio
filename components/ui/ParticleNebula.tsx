@@ -1,25 +1,24 @@
 "use client";
+import { decorativeRenderer, decorativeSize, disposeDecorative, watchDecorativeScene } from "@/lib/decorative-renderer.mjs";
 import { memo, useEffect, useRef } from "react";
 import { ACESFilmicToneMapping, AdditiveBlending, BufferAttribute, BufferGeometry, Color, FogExp2, PerspectiveCamera, Points, Scene, ShaderMaterial, WebGLRenderer } from "three"; // PERF: Named Three.js imports avoid namespace retention in this particle renderer.
 
 function ParticleNebulaComponent() {
   const containerRef = useRef<HTMLDivElement>(null);
-  const mountedRef = useRef(false);
-  // PERF: Store pending RAF ids in refs so cleanup can always cancel frames scheduled by event handlers.
-  const mouseRafRef = useRef<number | null>(null);
-  const scrollRafRef = useRef<number | null>(null);
-  // PERF: Keep only the newest pointer sample for the next RAF tick instead of doing event-time work.
-  const pendingMouseRef = useRef({ clientX: 0, clientY: 0 });
+
 
   useEffect(() => {
     if (!containerRef.current) return;
     const container = containerRef.current;
+    return watchDecorativeScene(container, visibility => {
 
-    // PERF: Guard the WebGL animation loop against post-unmount callbacks.
-    mountedRef.current = true;
-    // A11Y: reduced motion keeps the warm-up frame as a still image instead of a rotation loop.
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
+    // Frame IDs and latest pointer belong to this visible GPU lease,
+    // not the React component across policy-driven re-admission.
+    let mouseRafId: number | null = null;
+    let scrollRafId: number | null = null;
+    const pendingMouse = { clientX: 0, clientY: 0 };
+    // The source-derived still handles reduced motion/data saving without a
+    // GPU context. The original live nebula below is admitted only on sight.
     const isMobile = window.innerWidth < 768;
     const isLowEnd = navigator.hardwareConcurrency !== undefined && navigator.hardwareConcurrency < 4;
     const clusterCount = isMobile ? 15 : isLowEnd ? 20 : 30;
@@ -29,26 +28,58 @@ function ParticleNebulaComponent() {
     const scene = new Scene(); // PERF: Named Three.js import keeps this particle setup tree-shakable.
     scene.fog = new FogExp2(0x06090f, 0.0008); // PERF: Named Three.js import keeps this particle setup tree-shakable.
 
-    const camera = new PerspectiveCamera(75, window.innerWidth / window.innerHeight, 1, 3000); // PERF: Named Three.js import keeps this particle setup tree-shakable.
+    const measure = () => decorativeSize(container, window.innerWidth < 768 ? 1.25 : 1.5);
+    let drawnSize = measure();
+    const camera = new PerspectiveCamera(75, drawnSize.width / drawnSize.height, 1, 3000); // PERF: Named Three.js import keeps this particle setup tree-shakable.
     camera.position.z = 800;
 
-    const renderer = new WebGLRenderer({ // PERF: Named Three.js import keeps this particle setup tree-shakable.
+    const surface = decorativeRenderer(container, () => new WebGLRenderer({ // PERF: Named Three.js import keeps this particle setup tree-shakable.
       antialias: false, // PERF: MSAA does nothing for alpha-blended point sprites — pure cost.
       alpha: true,
       powerPreference: "high-performance",
-    });
+    }), r => r.domElement);
+    if (!surface) return;
+    const renderer = surface.renderer;
+    renderer.debug.onShaderError = () => { throw new Error("Nebula shader unavailable"); };
     // PERF: Cap DPR at 1.5/1.25 — additive-blended overdraw scales with the square of the ratio,
     // and soft nebula particles look identical at the lower density.
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.5));
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setClearColor(0x000000, 0);
-    renderer.toneMapping = ACESFilmicToneMapping; // PERF: Named Three.js import keeps this particle setup tree-shakable.
-    renderer.toneMappingExposure = 1.0;
+    const sizeCanvas = (size: ReturnType<typeof decorativeSize>) => {
+      renderer.setDrawingBufferSize(size.width, size.height, size.pixelRatio);
+      renderer.domElement.style.width = size.width + "px";
+      renderer.domElement.style.height = size.height + "px";
+    };
+    try {
+      sizeCanvas(drawnSize);
+      renderer.setClearColor(0x000000, 0);
+      renderer.toneMapping = ACESFilmicToneMapping; // PERF: Named Three.js import keeps this particle setup tree-shakable.
+      renderer.toneMappingExposure = 1.0;
+      container.appendChild(renderer.domElement);
+    } catch {
+      surface.unavailable();
+      surface.dispose();
+      disposeDecorative(
+        () => { if (container.contains(renderer.domElement)) container.removeChild(renderer.domElement); },
+        () => renderer.dispose(), () => renderer.forceContextLoss(),
+      );
+      return;
+    }
 
-    container.appendChild(renderer.domElement);
-
+    const owned: (() => void)[] = [];
+    let active = true;
+    let resourcesReleased = false;
+    const releaseResources = () => {
+      if (resourcesReleased) return;
+      resourcesReleased = true;
+      surface.dispose();
+      disposeDecorative(
+        () => { if (container.contains(renderer.domElement)) container.removeChild(renderer.domElement); },
+        ...owned, () => renderer.dispose(), () => renderer.forceContextLoss(),
+      );
+    };
+    try {
     const particleCount = clusterCount * particlesPerCluster;
     const pGeometry = new BufferGeometry(); // PERF: Named Three.js import keeps geometry construction tree-shakable.
+    owned.push(() => pGeometry.dispose());
     const pPositions = new Float32Array(particleCount * 3);
     const pColors = new Float32Array(particleCount * 3);
     const pSizes = new Float32Array(particleCount);
@@ -129,10 +160,12 @@ function ParticleNebulaComponent() {
       transparent: true,
     });
 
+    owned.push(() => pMaterial.dispose());
     const particleSystem = new Points(pGeometry, pMaterial); // PERF: Named Three.js import keeps point system construction tree-shakable.
     scene.add(particleSystem);
 
     const dustGeometry = new BufferGeometry(); // PERF: Named Three.js import keeps geometry construction tree-shakable.
+    owned.push(() => dustGeometry.dispose());
     const dustPositions = new Float32Array(dustCount * 3);
     const dustSizes = new Float32Array(dustCount);
     const dustColors = new Float32Array(dustCount * 3);
@@ -180,6 +213,7 @@ function ParticleNebulaComponent() {
       transparent: true,
     });
 
+    owned.push(() => dustMaterial.dispose());
     const dustSystem = new Points(dustGeometry, dustMaterial); // PERF: Named Three.js import keeps point system construction tree-shakable.
     scene.add(dustSystem);
 
@@ -190,7 +224,12 @@ function ParticleNebulaComponent() {
     let scrollY = window.scrollY;
     let time = 0;
     let resizeTimeout: ReturnType<typeof setTimeout> | undefined;
-    let isVisible = false;
+    let resizeObserver: ResizeObserver | null = null;
+    let unsubscribeVisibility = () => {};
+    let needsResize = false;
+    let forceResize = false;
+    const hasMotion = () => active && visibility.visible() && surface.available();
+    const paint = () => surface.draw(() => renderer.render(scene, camera));
 
     const updateMouse = (clientX: number, clientY: number) => {
       mouseX = (clientX / window.innerWidth) * 2 - 1;
@@ -198,56 +237,78 @@ function ParticleNebulaComponent() {
     };
 
     const scheduleMouseUpdate = (clientX: number, clientY: number) => {
-      pendingMouseRef.current.clientX = clientX;
-      pendingMouseRef.current.clientY = clientY;
-      if (mouseRafRef.current !== null) return;
-      mouseRafRef.current = requestAnimationFrame(() => {
-        updateMouse(pendingMouseRef.current.clientX, pendingMouseRef.current.clientY);
-        mouseRafRef.current = null;
+      pendingMouse.clientX = clientX;
+      pendingMouse.clientY = clientY;
+      if (mouseRafId !== null) return;
+      mouseRafId = requestAnimationFrame(() => {
+        mouseRafId = null;
+        if (hasMotion()) updateMouse(pendingMouse.clientX, pendingMouse.clientY);
       });
     };
 
     const onPointerMove = (event: PointerEvent) => {
-      if (!isVisible) return;
+      if (!hasMotion()) return;
       scheduleMouseUpdate(event.clientX, event.clientY);
     };
 
     const onTouchMove = (event: TouchEvent) => {
-      if (!isVisible) return;
+      if (!hasMotion()) return;
       const touch = event.touches[0];
       if (touch) scheduleMouseUpdate(touch.clientX, touch.clientY);
     };
 
     const onScroll = () => {
-      if (!isVisible || scrollRafRef.current !== null) return;
-      scrollRafRef.current = requestAnimationFrame(() => {
-        scrollY = window.scrollY;
-        scrollRafRef.current = null;
+      if (!hasMotion() || scrollRafId !== null) return;
+      scrollRafId = requestAnimationFrame(() => {
+        scrollRafId = null;
+        if (hasMotion()) scrollY = window.scrollY;
       });
     };
 
+    const cancelResize = () => {
+      if (resizeTimeout !== undefined) clearTimeout(resizeTimeout);
+      resizeTimeout = undefined;
+    };
     const applyResize = () => {
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
-      // Resizing clears the canvas; the reduced-motion still frame has no loop to repaint it.
-      if (reducedMotion) renderer.render(scene, camera);
+      if (!hasMotion()) { needsResize = true; return; }
+      cancelResize();
+      const size = measure();
+      if (!forceResize && size.width === drawnSize.width && size.height === drawnSize.height &&
+          size.pixelRatio === drawnSize.pixelRatio) {
+        needsResize = false;
+        return;
+      }
+      try {
+        surface.invalidate();
+        camera.aspect = size.width / size.height;
+        camera.updateProjectionMatrix();
+        sizeCanvas(size);
+        drawnSize = size;
+        needsResize = forceResize = false;
+      } catch {
+        surface.unavailable();
+      }
     };
 
-    const onWindowResize = () => {
-      if (resizeTimeout) clearTimeout(resizeTimeout);
-      resizeTimeout = setTimeout(applyResize, 150);
+    const scheduleResize = () => {
+      if (!active) return;
+      needsResize = true;
+      cancelResize();
+      if (hasMotion()) resizeTimeout = setTimeout(applyResize, 150);
     };
-
-    window.addEventListener("pointermove", onPointerMove, { passive: true });
-    window.addEventListener("touchmove", onTouchMove, { passive: true });
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onWindowResize, { passive: true });
 
     let lastScrollFrame = 0;
+    let animationFrame: number | null = null;
+    const stopAnimation = () => {
+      if (animationFrame !== null) cancelAnimationFrame(animationFrame);
+      animationFrame = null;
+    };
     const animate = (frameTime: number) => {
-      // PERF: setAnimationLoop should be stopped before cleanup, but this guard prevents any stale render from drawing.
-      if (!mountedRef.current || !isVisible) return;
+      animationFrame = null;
+      if (!hasMotion()) return;
+      // Own each RAF instead of Three's animation callback: its wrapper can enqueue a
+      // fresh frame after being stopped *inside* a failed draw callback.
+      animationFrame = requestAnimationFrame(animate);
 
       // PERF: Half-rate while the page is scrolling — the orbiting cards are the show during the
       // sticky Projects scroll; the nebula can rotate at 30fps unnoticed, freeing GPU for them.
@@ -268,53 +329,77 @@ function ParticleNebulaComponent() {
       camera.position.y += (targetY - camera.position.y) * 0.05;
       camera.lookAt(scene.position);
 
-      renderer.render(scene, camera);
+      paint();
     };
 
-    const setVisible = (visible: boolean) => {
-      isVisible = visible;
-      // Reduced motion has no loop, so repaint the still frame whenever the nebula comes into view.
-      if (visible && reducedMotion) renderer.render(scene, camera);
-      renderer.setAnimationLoop(visible && !reducedMotion ? animate : null);
+    const cancelPending = () => {
+      if (mouseRafId !== null) cancelAnimationFrame(mouseRafId);
+      if (scrollRafId !== null) cancelAnimationFrame(scrollRafId);
+      mouseRafId = null;
+      scrollRafId = null;
+    };
+    const refresh = () => {
+      if (!active) return;
+      if (hasMotion()) {
+        // Use the actual sticky/compact stage size and current capped DPR
+        // after orientation/zoom/re-entry. Offscreen changes are coalesced.
+        const current = measure();
+        if (needsResize || forceResize || current.width !== drawnSize.width ||
+            current.height !== drawnSize.height || current.pixelRatio !== drawnSize.pixelRatio) applyResize();
+        if (!hasMotion()) return;
+        scrollY = window.scrollY;
+        if (animationFrame === null) animationFrame = requestAnimationFrame(animate);
+      } else {
+        stopAnimation();
+        cancelPending();
+        cancelResize();
+      }
     };
 
-    // PERF: One warm-up render before the visibility gate — compiles both particle shader
-    // programs at (idle) premount time so the first on-screen frame doesn't stall on compilation.
-    renderer.render(scene, camera);
-
-    const observer = new IntersectionObserver(
-      ([entry]) => setVisible(entry.isIntersecting),
-      { threshold: 0 }
-    );
-    observer.observe(container);
-
-    return () => {
-      mountedRef.current = false;
-      renderer.setAnimationLoop(null);
-      observer.disconnect();
+    const release = () => {
+      if (!active) return;
+      active = false;
+      stopAnimation();
+      unsubscribeVisibility();
+      disposeDecorative(() => resizeObserver?.disconnect());
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("touchmove", onTouchMove);
       window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onWindowResize);
-      if (mouseRafRef.current !== null) cancelAnimationFrame(mouseRafRef.current);
-      if (scrollRafRef.current !== null) cancelAnimationFrame(scrollRafRef.current);
-      mouseRafRef.current = null;
-      scrollRafRef.current = null;
-      if (resizeTimeout) clearTimeout(resizeTimeout);
-      if (container.contains(renderer.domElement)) {
-        container.removeChild(renderer.domElement);
-      }
-      pGeometry.dispose();
-      pMaterial.dispose();
-      dustGeometry.dispose();
-      dustMaterial.dispose();
-      renderer.dispose();
-      // PERF: Force WebGL context loss so route/section changes release GPU resources promptly.
-      renderer.forceContextLoss();
+      window.removeEventListener("resize", scheduleResize);
+      cancelPending();
+      cancelResize();
+      releaseResources();
     };
+    surface.onChange(state => {
+      if (state === "failed") release();
+      else if (state === "lost") refresh();
+      else {
+        needsResize = forceResize = true;
+        refresh();
+      }
+    });
+    try {
+      resizeObserver = new ResizeObserver(scheduleResize);
+      resizeObserver.observe(container);
+      unsubscribeVisibility = visibility.onVisibility(refresh);
+      window.addEventListener("pointermove", onPointerMove, { passive: true });
+      window.addEventListener("touchmove", onTouchMove, { passive: true });
+      window.addEventListener("scroll", onScroll, { passive: true });
+      window.addEventListener("resize", scheduleResize, { passive: true });
+      refresh();
+    } catch {
+      surface.unavailable();
+    }
+    return release;
+    } catch {
+      active = false;
+      surface.unavailable();
+      releaseResources();
+    }
+    });
   }, []);
 
-  return <div ref={containerRef} className="absolute inset-0 z-0 pointer-events-none" />;
+  return <div ref={containerRef} data-original-scene="nebula" aria-hidden="true" className="absolute inset-0 z-0 pointer-events-none" />;
 }
 
 export const ParticleNebula = memo(ParticleNebulaComponent);

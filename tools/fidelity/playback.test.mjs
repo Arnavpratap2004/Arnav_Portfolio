@@ -1,0 +1,4 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {syncBackdrop} from '../../lib/backdrop-playback.mjs';
+const base={visible:true,hidden:false,still:false,save:false,ready:true};
+for(const [key,val] of Object.entries({visible:false,hidden:true,still:true,save:true,ready:false}))test('poster / suspend for '+key,()=>{let n=0;const video={paused:false,pause(){n++},play(){assert.fail('should not play')}};assert.equal(syncBackdrop(video,{...base,[key]:val},()=>{}),'poster');assert.equal(n,1)});
+test('rejected autoplay can fall back to the original poster',async()=>{let refused=false;const v={paused:true,play(){return Promise.reject(Error('blocked'))},pause(){}};assert.equal(syncBackdrop(v,base,()=>{refused=true}),'requested');await Promise.resolve();assert.equal(refused,true)});

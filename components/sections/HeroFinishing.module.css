@@ -1,0 +1,289 @@
+/* Optical finishing for the existing cinematic hero. No replacement assets,
+   full-screen blur, WebGL program, runtime colour changes or added content. */
+.readingScrim {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: radial-gradient(ellipse 47% 52% at 23% 51%,
+    rgba(6, 9, 15, .68) 0%,
+    rgba(6, 9, 15, .43) 43%,
+    rgba(6, 9, 15, .08) 79%,
+    transparent 100%);
+}
+.nameLockup {
+  font-size: clamp(44px, 8.5vw, 104px);
+  line-height: .91;
+  letter-spacing: -.025em;
+}
+.nameLockup :global(.text-gradient-display) {
+  /* Original violet, amethyst and ice spectrum, with softer pearl highlights. */
+  background-image: linear-gradient(119deg, #8262eb 0%, #b898fd 38%, #ddaef9 72%, #e8f4ff 100%);
+}
+.titleCursor {
+  display: inline-block;
+  margin-left: 4px;
+  font-weight: 300;
+}
+.titleCursor[data-complete="false"] { animation: cursorPulse .7s steps(1, end) infinite; }
+.titleCursor[data-complete="true"] { animation: cursorRest .65s ease .2s both; }
+@keyframes cursorPulse { 0%, 80%, 100% { opacity: 1 } 81%, 99% { opacity: 0 } }
+@keyframes cursorRest { 0%, 40% { opacity: 1 } 100% { opacity: 0 } }
+
+.roleLine {
+  font-size: clamp(16px, 2.2vw, 24px);
+  line-height: 1.4;
+  color: #f1f3f8;
+  letter-spacing: .014em;
+  text-shadow: 0 2px 14px rgba(6,9,15,.45);
+}
+.availability {
+  border-color: rgba(125, 231, 187, .25);
+  background: linear-gradient(130deg, rgba(22,69,57,.42), rgba(8,28,30,.78));
+  box-shadow: inset 0 1px rgba(213,255,235,.07), 0 3px 12px rgba(0,0,0,.19);
+}
+.credentials {
+  color: #c2c9db;
+  font-weight: 450;
+  letter-spacing: .038em;
+  text-shadow: 0 1px 8px rgba(6,9,15,.55);
+}
+.actionBase {
+  min-height: 48px;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 220ms cubic-bezier(.16,1,.3,1), border-color 180ms ease, box-shadow 220ms ease;
+}
+.workAction {
+  border: 1px solid rgba(192,212,249,.22);
+  background: linear-gradient(155deg, rgba(196,216,255,.11), rgba(44,54,75,.16) 60%, rgba(10,15,29,.40));
+  box-shadow: 0 5px 18px rgba(0,0,0,.22), inset 0 1px rgba(231,243,255,.11);
+}
+.contactAction {
+  /* Bright amethyst surface; even its lightest listed stop gives 4.94:1
+     contrast against the existing #FAFAFA button text, without hover bleaching. */
+  border: 1px solid rgba(213,196,255,.42);
+  background: linear-gradient(112deg, #613cdd 0%, #7654dc 65%, #714ac2 100%);
+  box-shadow: 0 10px 24px -9px rgba(105,72,227,.48), inset 0 1px rgba(229,220,255,.25);
+}
+.workAction:focus-visible, .contactAction:focus-visible, .social:focus-visible {
+  outline: 2px solid #e8f4ff;
+  outline-offset: 4px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .actionBase:hover { transform: translateY(-3px); }
+  .workAction:hover {
+    border-color: rgba(209,225,255,.52);
+    box-shadow: 0 9px 24px rgba(0,0,0,.28), inset 0 1px rgba(231,243,255,.19);
+  }
+  .contactAction:hover {
+    border-color: rgba(235,220,255,.68);
+    box-shadow: 0 13px 32px -9px rgba(126,86,255,.75), inset 0 1px rgba(229,220,255,.36);
+  }
+}
+.actionBase:active { transform: translateY(0) scale(.985); }
+
+.social {
+  -webkit-tap-highlight-color: transparent;
+}
+.socialSurface {
+  background: linear-gradient(160deg, rgba(169,192,236,.12), rgba(8,18,32,.68));
+  border-color: rgba(182,202,242,.22);
+  box-shadow: inset 0 1px rgba(234,244,255,.08), 0 4px 12px rgba(0,0,0,.13);
+}
+.socialIcon { color: #dadeea; }
+.social:hover .socialIcon, .social:focus-visible .socialIcon { color: #fff; }
+.social:focus-visible .socialHint, .social:hover .socialHint {
+  transform: translate(-50%, 4px);
+  opacity: 1;
+}
+
+.portraitGlow {
+  position: absolute;
+  inset: -9% -20% -12%;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 38% 40% at 33% 26%, rgba(64,143,227,.27), rgba(29,69,150,.12) 40%, transparent 79%),
+    radial-gradient(ellipse 43% 45% at 66% 47%, rgba(114,74,223,.33), rgba(68,42,154,.14) 45%, transparent 79%),
+    radial-gradient(ellipse 39% 17% at 48% 88%, rgba(64,106,189,.18), transparent 78%);
+}
+/* One interrupted, oblique filament. Its bright face follows the scene's
+   upper-left blue light; it is not a stack of concentric mechanical rings. */
+.trajectory {
+  position: absolute;
+  inline-size: 128%;
+  block-size: auto;
+  inset-inline-start: 50%;
+  inset-block-start: 40%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  overflow: visible;
+}
+.trajectoryBloom { opacity: .09; }
+.trajectoryLine { opacity: .83; }
+.trajectoryAccent {
+  stroke-dasharray: 8 92;
+  stroke-dashoffset: -17;
+  opacity: .55;
+}
+.trajectory[data-reveal="true"] .trajectoryAccent {
+  animation: filamentArrival 2s cubic-bezier(.22,1,.36,1) .25s both;
+}
+@keyframes filamentArrival {
+  0% { stroke-dashoffset: 10; opacity: 0 }
+  30% { opacity: .75 }
+  100% { stroke-dashoffset: -17; opacity: .55 }
+}
+.trajectoryNode { opacity: .72; }
+
+/* The existing portrait alpha edge catches a tiny cyan key light. The
+   original pixels stay untouched, and the existing bottom mask still melts
+   the jacket into the scene. Never animate this filter. */
+.portraitImage {
+  /* Only the extreme cut borders of the original PNG are softened. Keep the
+     face, frame, original photo file and the existing bottom fade unchanged. */
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 2%, #000 95%, rgba(0,0,0,.78) 97%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 2%, #000 95%, rgba(0,0,0,.78) 97%, transparent);
+  filter: drop-shadow(-1px -1px 1px rgba(171,213,255,.38))
+          drop-shadow(-5px -3px 9px rgba(63,137,224,.19))
+          drop-shadow(4px 3px 9px rgba(123,75,224,.16));
+}
+.credentialChip {
+  position: relative;
+  border-color: rgba(181,198,245,.25);
+  background: linear-gradient(150deg, rgba(32,39,64,.92), rgba(12,18,34,.86));
+  box-shadow: 0 8px 24px rgba(5,8,18,.48), inset 0 1px rgba(226,238,255,.12);
+}
+.chipText { color: #edf0fc; }
+@media (min-width: 1024px) {
+  .portraitColumn { padding-bottom: 16px; }
+  /* Tiny optical leaders situate the original labels beside the orbital field,
+     without drawing a line across the face or adding any new copy. */
+  .leftChip::after, .rightChip::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    height: 1px;
+    width: 17px;
+    pointer-events: none;
+    opacity: .72;
+  }
+  .leftChip::after {
+    left: calc(100% + 4px);
+    background: linear-gradient(90deg, #b7a3fb, transparent);
+  }
+  .rightChip::before {
+    right: calc(100% + 4px);
+    background: linear-gradient(90deg, transparent, #82c9f4);
+  }
+}
+.scrollLabel { color: #c4ccdf; text-shadow: 0 1px 10px #06090f; }
+
+@media (max-width: 1023px) {
+  .readingScrim {
+    background: radial-gradient(ellipse 64% 38% at 50% 28%,
+      rgba(6,9,15,.67), rgba(6,9,15,.44) 46%, transparent 97%);
+  }
+}
+@media (max-width: 639px) {
+  .portraitColumn { margin-top: 1.25rem; }
+  .nameLockup { letter-spacing: -.02em; }
+  .roleLine { letter-spacing: .009em; }
+  .credentials { letter-spacing: .022em; }
+  .actionBase { min-height: 48px; }
+  .portraitGlow { inset: -10% -17% -8%; }
+  .trajectory { inline-size: 115%; }
+  /* Small screens keep one narrow, inexpensive light pass. */
+  .portraitImage { filter: drop-shadow(-2px -1px 3px rgba(148,195,255,.27)); }
+}
+@media (max-width: 639px) and (min-height: 780px) {
+  .portraitFrame:global(.hero-portrait-frame) {
+    width: min(292px, 36vh, calc(100vw - 3rem));
+    width: min(292px, 36dvh, calc(100vw - 3rem));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trajectory[data-reveal="true"] .trajectoryAccent,
+  .titleCursor { animation: none !important; }
+  .titleCursor { opacity: 0; }
+  .actionBase, .actionBase:hover, .actionBase:active, .social { transition: none; transform: none; }
+  .availability :global(.animate-ping) { animation: none; }
+}
+@media (prefers-contrast: more) {
+  .credentials { color: #f5f7ff; }
+  .workAction, .contactAction, .availability, .credentialChip, .socialSurface {
+    border-color: rgba(237,245,255,.65);
+  }
+  .readingScrim { background: radial-gradient(ellipse at 26% 45%, rgba(6,9,15,.9), transparent 82%); }
+}
+@media (forced-colors: active) {
+  .readingScrim, .portraitGlow, .trajectory { display: none; }
+  .portraitImage { filter: none; -webkit-mask-image: none; mask-image: none; }
+  .workAction, .contactAction, .availability, .credentialChip, .socialSurface {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: none;
+  }
+  .roleLine, .credentials, .chipText, .socialIcon, .scrollLabel { color: CanvasText; text-shadow: none; }
+  .workAction:focus-visible, .contactAction:focus-visible, .social:focus-visible { outline-color: Highlight; }
+}
+
+
+/* Deliberately preserve the two-line violet name, exact original portrait and
+   CTA labels. Actual 320px phone revealed min-content pressure in the pair;
+   zero-footprint cursor keeps the last-name glyphs genuinely centered. */
+@media (max-width: 639px) {
+  .heroComposition { padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right)); padding-top: max(80px, calc(env(safe-area-inset-top) + 16px)); }
+  .nameLockup { font-size: clamp(44px, 12vw, 52px); }
+  .titleCursor { width: 0; margin-left: 0; transform: translateX(4px); }
+  .actionPair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); width: 100%; max-width: 340px; }
+  .actionPair .actionBase { min-width: 0; width: 100%; padding-inline: 8px; }
+}
+@media (max-width: 360px) {
+  .actionPair .actionBase { font-size: 12.5px; letter-spacing: .025em; }
+  .heroComposition { padding-top: max(54px, calc(env(safe-area-inset-top) + 16px)); align-content: start; }
+  .copyBlock .roleLine { margin-top: 12px; }
+  .copyBlock .availability { margin-top: 11px; }
+  .copyBlock .credentials { margin-top: 8px; }
+  .actionPair { margin-top: 20px; gap: 10px; }
+  .socialRow { margin-top: 16px; }
+  .portraitColumn { margin-top: 10px; }
+}
+@media (max-width: 639px) and (max-height: 680px) and (orientation: portrait) {
+  .heroComposition { padding-top: max(32px, calc(env(safe-area-inset-top) + 14px)); padding-bottom: 20px; align-content: start; }
+  .copyBlock .roleLine { margin-top: 10px; }
+  .copyBlock .availability { margin-top: 10px; }
+  .copyBlock .credentials { margin-top: 7px; }
+  .actionPair { margin-top: 16px; }
+  .socialRow { margin-top: 12px; }
+  .portraitColumn { margin-top: 8px; }
+}
+/* Short rotated phones should see both the person and primary actions without
+   paging through a tall stacked hero. Reuse its authored desktop spatial
+   composition, rather than shrinking either column out of readability. */
+@media (min-width: 540px) and (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+  .heroComposition { min-height: 100svh; grid-template-columns: minmax(0,1.12fr) minmax(0,.88fr); gap: 12px;
+    padding: max(16px,calc(env(safe-area-inset-top) + 8px)) max(20px,calc(env(safe-area-inset-right) + 8px)) max(12px,env(safe-area-inset-bottom)) max(20px,calc(env(safe-area-inset-left) + 8px)); }
+  .identityColumn, .copyBlock { align-items: flex-start; text-align: left; min-width: 0; }
+  .nameLockup { font-size: clamp(34px,min(6.5vw,11.5svh),49px); }
+  .titleCursor { width: 0; margin-left: 0; transform: translateX(4px); }
+  .copyBlock .roleLine { margin-top: 8px; font-size: clamp(14px,2.1vw,17px); line-height: 1.3; text-wrap: balance; }
+  .copyBlock .roleLine br { display:none; }
+  .copyBlock .availability { margin-top: 8px; gap: 7px; padding: 4px 9px; }
+  .copyBlock .availability > span:last-child { font-size: 11.5px; }
+  .copyBlock .credentials { margin-top: 6px; font-size: 11px; line-height: 1.3; }
+  .actionPair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); max-width:340px; margin-top:12px; gap:8px; }
+  .actionPair .actionBase { min-width:0; width:100%; min-height:44px; padding:8px; font-size:12px; letter-spacing:.02em; }
+  .socialRow { margin-top: 8px; gap:12px; }
+  .socialRow > span[aria-hidden="true"] { display: none; }
+  .socialRow .social { width:44px; height:44px; }
+  .portraitColumn { margin:0; padding:0; min-width:0; justify-content:center; }
+  .portraitFrame:global(.hero-portrait-frame) { width:min(calc(100% - 18px),38vw,66svh,280px); }
+  .portraitGlow { inset:-10% -12%; }
+  .trajectory { inline-size:112%; }
+  .leftChipPosition { left:-8px; top:57%; }
+  .rightChipPosition { right:-8px; top:75%; }
+  .credentialChip { gap:5px; padding:5px 8px; }
+  .chipText { font-size:10px; }
+  .readingScrim { background:radial-gradient(ellipse 55% 90% at 27% 49%,rgba(6,9,15,.68),rgba(6,9,15,.38) 50%,transparent 95%); }
+}

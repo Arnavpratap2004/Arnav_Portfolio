@@ -1,0 +1,20 @@
+// Run only against the actual local Next production build. The contact request
+// contains neither an allowable Origin nor any submitted user data, so it
+// cannot be admitted for provider delivery even if a key is accidentally set.
+import {writeFile} from 'node:fs/promises';
+const raw=process.argv[2]||'http://127.0.0.1:4310',base=new URL(raw),output=process.argv[3];
+if(base.protocol!=='http:'||base.hostname!=='127.0.0.1'||!base.port||base.pathname!=='/'||base.username||base.password||base.search||base.hash)throw Error('Use an explicit local loopback production server only');
+const records=[];function check(test,pass,detail={}){records.push({at:new Date().toISOString(),test,pass:Boolean(pass),detail});console.log((pass?'PASS':'FAIL')+' '+test,JSON.stringify(detail))}
+async function request(path,options={}){return fetch(new URL(path,base),{redirect:'manual',signal:AbortSignal.timeout(15000),...options})}
+const root=await request('/'),markup=await root.text(),h=root.headers;
+check('Actual Next production home and original identity',root.ok&&markup.includes('Arnav Pratap')&&markup.includes('hero-portrait-arnav.png')&&markup.includes('alt="Portrait of Arnav Pratap"'),{status:root.status,bytes:Buffer.byteLength(markup)});
+check('Narrow server security headers (no claimed complete CSP)',h.get('x-content-type-options')==='nosniff'&&h.get('x-frame-options')==='SAMEORIGIN'&&h.get('referrer-policy')==='strict-origin-when-cross-origin'&&h.get('permissions-policy')?.includes('microphone=()')&&h.get('content-security-policy')?.includes("frame-ancestors 'self'")&&h.get('content-security-policy')?.includes("object-src 'none'")&&!h.has('x-powered-by'),{'x-content-type-options':h.get('x-content-type-options'),'x-frame-options':h.get('x-frame-options'),'referrer-policy':h.get('referrer-policy'),'permissions-policy':h.get('permissions-policy'),'content-security-policy':h.get('content-security-policy'),'x-powered-by':h.get('x-powered-by')});
+const preview=await request('/api/preview-emails?template=notification');const previewText=await preview.text();
+check('Email preview inaccessible in production and cache disabled',preview.status===404&&preview.headers.get('cache-control')?.includes('no-store')&&!previewText.includes('Portfolio contact form'),{status:preview.status,cache:preview.headers.get('cache-control')});
+const invalid=await request('/api/contact',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}),invalidText=await invalid.json();
+check('Blank mail configuration fails closed before provider use',invalid.status===500&&invalidText.success!==true&&/not configured/i.test(invalidText.error||'')&&invalid.headers.get('cache-control')?.includes('no-store'),{status:invalid.status,response:invalidText,cache:invalid.headers.get('cache-control')});
+const resume=await request('/Arnav_Resume.pdf',{method:'HEAD'});check('Original résumé is served as a PDF',resume.ok&&resume.headers.get('content-type')?.startsWith('application/pdf'),{status:resume.status,type:resume.headers.get('content-type'),bytes:resume.headers.get('content-length')});
+const optimizer=await request('/_next/image?url=%2Fhero-portrait-arnav.png&w=390&q=75',{headers:{Accept:'image/webp'}}),optimized=await optimizer.arrayBuffer();check('Local original portrait optimizer works in actual production',optimizer.ok&&optimizer.headers.get('content-type')?.startsWith('image/webp')&&optimized.byteLength>1000,{status:optimizer.status,type:optimizer.headers.get('content-type'),bytes:optimized.byteLength});
+const remote=await request('/_next/image?url=https%3A%2F%2Fexample.invalid%2Fnot-present.webp&w=390&q=75');const remoteText=await remote.text();check('Unused remote optimizer scope is rejected',remote.status===400&&/not allowed|invalid/i.test(remoteText),{status:remote.status,body:remoteText.slice(0,120)});
+if(output)await writeFile(output,JSON.stringify({node:process.version,mode:'local production; empty mail key; no provider action',checks:records},null,2)+'\n');
+if(records.some(x=>!x.pass))process.exitCode=1;

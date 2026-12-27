@@ -1,6 +1,7 @@
 "use client";
 import React from "react";
-import { m } from "framer-motion";
+import { m, useReducedMotion } from "framer-motion";
+import { viewportObserverAvailable } from "@/lib/viewport-motion";
 import { IconTrophy, IconSchool, IconFileText, IconCode } from "@tabler/icons-react";
 import LineWaves from "@/components/ui/LineWaves";
 import { AnimatedTimeline, TimelineStyles } from "@/components/ui/AnimatedTimeline";
@@ -13,6 +14,7 @@ const HIGHLIGHTS = [
 ];
 
 export function Experience() {
+    const reducedMotion = Boolean(useReducedMotion()) || !viewportObserverAvailable();
     const timelineItems = [
         {
             type: "experience" as const,
@@ -28,6 +30,7 @@ export function Experience() {
             ],
             gradientFrom: "from-purple-500",
             gradientTo: "to-pink-500",
+            accent: ["#A855F7", "#EC4899"] as const,
         },
         {
             type: "experience" as const,
@@ -44,6 +47,7 @@ export function Experience() {
             ],
             gradientFrom: "from-blue-500",
             gradientTo: "to-purple-500",
+            accent: ["#60A5FA", "#A855F7"] as const,
         },
         {
             type: "education" as const,
@@ -60,6 +64,7 @@ export function Experience() {
             ],
             gradientFrom: "from-emerald-500",
             gradientTo: "to-cyan-500",
+            accent: ["#34D399", "#22D3EE"] as const,
         },
     ];
 
@@ -100,18 +105,18 @@ export function Experience() {
             {/* Content */}
             <div className="relative z-10">
                 <div className="text-center mb-12 md:mb-20 px-4 relative">
-                    <div className="inline-flex items-center justify-center px-4 py-1.5 mb-6 rounded-full bg-white/[0.03] border border-white/10 backdrop-blur-md shadow-[0_0_15px_rgba(168,85,247,0.15)]">
-                        <span className="text-xs md:text-sm font-semibold tracking-[0.2em] text-transparent bg-clip-text bg-gradient-to-r from-purple-400 to-pink-400 uppercase">
+                    <div className="timeline-section-pill inline-flex items-center justify-center px-4 py-1.5 mb-6 rounded-full border">
+                        <span className="text-xs md:text-sm font-semibold tracking-[0.18em] text-transparent bg-clip-text bg-gradient-to-r from-purple-300 to-pink-300 uppercase">
                             My Timeline
                         </span>
                     </div>
                     <h2 className="text-4xl md:text-5xl lg:text-6xl font-extrabold tracking-tight mb-5 drop-shadow-[0_0_25px_rgba(168,85,247,0.3)]">
-                        <span className="text-transparent bg-clip-text bg-gradient-to-b from-white to-white/50">Experience & </span>
+                        <span className="text-transparent bg-clip-text bg-gradient-to-b from-white to-white/[0.78]">Experience & </span>
                         <span className="text-gradient-display">Education</span>
                     </h2>
-                    <p className="text-neutral-400 max-w-lg mx-auto text-balance text-xs sm:text-sm md:text-base font-medium tracking-[0.12em] sm:tracking-[0.15em] uppercase">
-                        <span className="text-pink-400/90">Scroll to explore</span>
-                        <span className="mx-2 sm:mx-3 text-neutral-600">•</span>
+                    <p className="text-slate-300/90 max-w-lg mx-auto text-balance text-xs sm:text-sm md:text-base font-medium tracking-[0.12em] sm:tracking-[0.15em] uppercase">
+                        <span className="text-pink-300">Scroll to explore</span>
+                        <span className="mx-2 sm:mx-3 text-purple-300/50">•</span>
                         My journey
                     </p>
 
@@ -121,10 +126,11 @@ export function Experience() {
                         // widths 287/235/189/171 — a ragged staircase costing 184px. Equal cells
                         // halve that and actually line up.
                         className="mt-6 grid grid-cols-2 items-stretch gap-2 sm:mt-7 sm:flex sm:flex-wrap sm:items-center sm:justify-center sm:gap-3"
-                        initial={{ opacity: 0, y: 16 }}
-                        whileInView={{ opacity: 1, y: 0 }}
-                        viewport={{ once: true, amount: 0.5 }}
-                        transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+                        initial={reducedMotion ? false : { opacity: 0, y: 16 }}
+                        animate={reducedMotion ? { opacity: 1, y: 0 } : undefined}
+                        whileInView={reducedMotion ? undefined : { opacity: 1, y: 0 }}
+                        viewport={reducedMotion ? undefined : { once: true, amount: 0.5 }}
+                        transition={{ duration: reducedMotion ? 0 : 0.5, ease: [0.16, 1, 0.3, 1] }}
                     >
                         {HIGHLIGHTS.map(({ icon: Icon, label, color }) => (
                             <span
@@ -133,9 +139,10 @@ export function Experience() {
                                 // LineWaves canvas and re-filtered it every frame, the same tradeoff
                                 // already made for the skill/timeline cards. A more opaque tint reads
                                 // identically over this dark background.
-                                className="inline-flex items-center gap-2 rounded-2xl sm:rounded-full border border-white/10 bg-[#0d1322]/75 px-3 py-2 sm:px-4 text-left text-[11px] sm:text-xs font-medium text-white/85"
+                                className="timeline-highlight inline-flex min-w-0 items-center gap-2 rounded-2xl sm:rounded-full border px-3 py-2 sm:px-4 text-left text-[11px] sm:text-xs font-medium leading-relaxed text-slate-100/95"
+                                style={{ "--highlight-accent": color } as React.CSSProperties}
                             >
-                                <Icon size={15} strokeWidth={1.8} style={{ color }} className="flex-shrink-0" />
+                                <Icon aria-hidden="true" size={15} strokeWidth={1.7} style={{ color }} className="flex-shrink-0" />
                                 {label}
                             </span>
                         ))}
@@ -146,6 +153,20 @@ export function Experience() {
                     <AnimatedTimeline items={timelineItems} />
                 </div>
             </div>
+            <style jsx>{`
+                .timeline-section-pill {
+                    border-color: rgba(216,180,254,.23);
+                    background: linear-gradient(160deg, rgba(30,24,51,.88), rgba(8,12,24,.94));
+                    box-shadow: inset 0 1px 0 rgba(239,224,255,.12), 0 6px 22px rgba(3,6,16,.32);
+                }
+                .timeline-highlight {
+                    border-color: color-mix(in srgb, var(--highlight-accent) 20%, rgba(221,225,240,.11));
+                    background:
+                        linear-gradient(135deg, color-mix(in srgb, var(--highlight-accent) 8%, transparent), transparent 54%),
+                        rgba(9,15,29,.87);
+                    box-shadow: inset 0 1px 0 rgba(255,255,255,.07), 0 4px 16px rgba(1,4,13,.2);
+                }
+            `}</style>
         </section>
     );
 }

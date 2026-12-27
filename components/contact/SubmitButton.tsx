@@ -16,6 +16,8 @@ type BurstParticle = {
 interface SubmitButtonProps {
   state: SubmitButtonState;
   onAutoReset?: () => void;
+  draftMode?: boolean;
+  failureConfirmed?: boolean;
 }
 
 const burstColors = ["#48b8d8", "#7dd3e8", "#dce8f2", "#3a607e"];
@@ -33,7 +35,7 @@ function makeBurst(): BurstParticle[] {
   });
 }
 
-export function SubmitButton({ state, onAutoReset }: SubmitButtonProps) {
+export function SubmitButton({ state, onAutoReset, draftMode = false, failureConfirmed = false }: SubmitButtonProps) {
   const particles = useMemo(() => (state === "success" ? makeBurst() : []), [state]);
 
   useEffect(() => {
@@ -53,10 +55,10 @@ export function SubmitButton({ state, onAutoReset }: SubmitButtonProps) {
   const isError = state === "error";
 
   const background = isSuccess
-    ? "linear-gradient(135deg, #059669, #22d3a0)"
+    ? "linear-gradient(135deg, #075b48, #0b745d)"
     : isError
-      ? "linear-gradient(135deg, #FF4D6D, #CC2244)"
-      : "linear-gradient(135deg, #1048b0 0%, #0d82c4 45%, #06aec8 100%)";
+      ? "linear-gradient(135deg, #b32242, #9e193d)"
+      : "linear-gradient(135deg, #1048b0 0%, #0b6895 45%, #087187 100%)";
 
   const boxShadow = isSuccess
     ? "0 4px 24px rgba(34,211,160,0.34), inset 0 1px 0 rgba(255,255,255,0.12)"
@@ -68,10 +70,10 @@ export function SubmitButton({ state, onAutoReset }: SubmitButtonProps) {
     <button
       type="submit"
       disabled={isLoading || isSuccess}
-      className={"send-btn group relative flex w-full cursor-pointer items-center justify-center gap-2.5 overflow-hidden rounded-[14px] border-0 px-6 py-[13px] text-[0.92rem] font-bold tracking-[0.02em] text-white transition-[transform,box-shadow,filter] duration-200 hover:-translate-y-0.5 hover:brightness-110 active:translate-y-0 disabled:cursor-not-allowed " + (isError ? "shake" : "")}
-      style={{ background, boxShadow, opacity: isLoading ? 0.78 : 1 }}
+      className={"send-btn group relative flex w-full cursor-pointer items-center justify-center gap-2.5 overflow-hidden rounded-[14px] border-0 px-6 py-[13px] text-[0.92rem] font-bold tracking-[0.02em] text-white transition-[transform,box-shadow,filter] duration-200 hover:-translate-y-0.5 active:translate-y-0 disabled:cursor-not-allowed " + (isError ? "shake" : "")}
+      style={{ background, boxShadow }}
     >
-      <span className="send-shimmer pointer-events-none absolute inset-0 translate-x-[-100%] bg-[linear-gradient(105deg,transparent_40%,rgba(255,255,255,0.20)_50%,transparent_60%)] transition-transform duration-0 ease-linear group-hover:translate-x-full group-hover:[transition-duration:550ms]" />
+      <span className="send-shimmer pointer-events-none absolute inset-0 translate-x-[-100%] bg-[linear-gradient(105deg,transparent_40%,rgba(255,255,255,0.08)_50%,transparent_60%)] transition-transform duration-0 ease-linear group-hover:translate-x-full group-hover:[transition-duration:550ms]" />
 
       {particles.map((particle) => (
         <m.span
@@ -94,10 +96,10 @@ export function SubmitButton({ state, onAutoReset }: SubmitButtonProps) {
       {state === "idle" && <Send size={18} className="relative z-10 transition-transform duration-200 group-hover:translate-x-0.5" />}
 
       <span className="relative z-10">
-        {state === "idle" && "Send Message"}
+        {state === "idle" && (draftMode ? "Open email draft" : "Send Message")}
         {state === "loading" && "Sending..."}
-        {state === "success" && "Message Sent!"}
-        {state === "error" && "Failed - Try Again"}
+        {state === "success" && "Message submitted"}
+        {state === "error" && (failureConfirmed ? "Not submitted" : "Delivery unconfirmed")}
       </span>
     </button>
   );

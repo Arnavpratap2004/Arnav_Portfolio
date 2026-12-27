@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Original portfolio · long-lived mobile QA</title>
+<style>
+:root{color-scheme:dark;font:15px/1.5 system-ui,sans-serif;background:#10121b;color:#e9edf4}
+*{box-sizing:border-box}
+body{margin:0;display:grid;grid-template-columns:minmax(310px,1fr) 410px;gap:16px;padding:12px;align-items:start}
+main{min-width:0;max-width:920px}
+h1{font-size:1.2rem;margin:0 0 4px}p{margin:.5rem 0;color:#bdc8d8}
+small{color:#aebbcf}
+.controls{display:flex;flex-wrap:wrap;gap:8px;margin:15px 0}
+button{font:inherit;color:inherit;background:#252c3e;border:1px solid #596c89;border-radius:7px;padding:9px 13px;min-height:44px;cursor:pointer}
+button:disabled{opacity:.4;cursor:not-allowed}button:focus-visible{outline:2px solid #97d9ff;outline-offset:2px}
+#start{background:#183859;border-color:#6f9cc9}#stop{border-color:#94666a}
+#status,#totals{white-space:pre-wrap;margin:8px 0;padding:10px;background:#181e2b;border:1px solid #384760;border-radius:8px}
+#status{min-height:68px;color:#e3eefe}#totals{font-size:13px;color:#a8d9ff}
+#receipts{max-height:min(57vh,610px);overflow:auto;white-space:pre-wrap;margin:0;padding:12px;border:1px solid #384760;background:#111724;font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}
+#portfolio{width:390px;height:844px;display:block;border:0;background:#06090f;margin:0 auto}
+.stage{width:410px;max-width:100%;padding:6px 0;background:#232839;border-radius:10px;text-align:center;overflow:auto}
+.stage small{display:block;margin:4px 0 2px}
+@media(max-width:760px){body{grid-template-columns:1fr;padding:8px}.stage{max-width:100%;margin:auto}}
+</style>
+</head>
+<body>
+<main>
+<h1>Original portfolio · long-lived mobile QA</h1>
+<p>One 390 × 844 viewport. An immediate real check, then bounded periodic checks over the selected wall-clock window only. The same page stays loaded and rests on the Contact poster between checks.</p>
+<small>Local read-only test. No messages, clipboard changes, submissions, external links or downloads from the portfolio. These are programmatic DOM interactions, not a physical-device or trusted touch test. Keep this QA tab visible; hidden tabs defer checks rather than inventing a successful run.</small>
+<div class="controls">
+  <label>Session <select id="duration" aria-label="Session duration"><option value="2">2h · every 5m</option><option value="4">4h · every 10m</option><option value="8">8h · every 15m</option><option value="10">10h · every 20m</option></select></label>
+  <button id="start" type="button">Start new session</button>
+  <button id="pause" type="button" disabled>Pause</button>
+  <button id="resume" type="button" disabled>Resume saved session</button>
+  <button id="stop" type="button" disabled>Stop session</button>
+  <button id="download" type="button" disabled>Download receipts JSON</button>
+</div>
+<div id="status" role="status" aria-live="polite">Ready. No portfolio is loaded until Start or Resume is clicked.</div>
+<div id="totals">No cycle receipts.</div>
+<h2 style="font-size:1rem;margin:14px 0 6px">Timestamped cycle receipts</h2>
+<pre id="receipts" aria-label="Cycle evidence">The last 36 receipts are retained only in this tab's sessionStorage.</pre>
+<p><small>DOM counts, document geometry and viewport-intersecting canvases are observations, not JS heap, GPU memory or leak measurements. An actual provider is not contacted. Refreshing this harness preserves receipts but ends the old document epoch; Resume must be clicked to load a new one.</small></p>
+</main>
+<div class="stage">
+ <small>Actual local portfolio · 390 × 844</small>
+ <iframe id="portfolio" title="Original portfolio, local mobile continuity test" src="about:blank" width="390" height="844"
+   sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"></iframe>
+</div>
+<script>
+'use strict';
+const INTERVAL=5*60*1000, DURATION=2*60*60*1000, MAX_RECEIPTS=36;
+const KEY='original-portfolio-mobile-continuity-v1', WIDTH=390, HEIGHT=844, HARNESS_REVISION='strict-anchor-v3-native-orbit';
+const sessionIntervals=new Map([[2,5],[4,10],[8,15],[10,20]]);
+const frame=document.getElementById('portfolio'),statusBox=document.getElementById('status'),totals=document.getElementById('totals'),out=document.getElementById('receipts');
+const controls=Object.fromEntries(['start','pause','resume','stop','download'].map(k=>[k,document.getElementById(k)]));
+const expectedAnchors=new Set(['#about','#experience','#projects','#contact']);
+const now=()=>Date.now(), iso=v=>new Date(v).toISOString();
+const round=n=>Math.round(n*10)/10;
+let storageAvailable=true, saved={version:1,run:null,receipts:[],epochs:0};
+try{const s=JSON.parse(sessionStorage.getItem(KEY)||'null');if(s&&s.version===1&&Array.isArray(s.receipts)){saved=s;saved.receipts=saved.receipts.slice(-MAX_RECEIPTS);saved.epochs=Number(saved.epochs)||0}}catch{storageAvailable=false}
+let run=saved.run&&Number.isFinite(saved.run.deadline)&&Number.isFinite(saved.run.started)?saved.run:null;
+let timer=null, cutoffTimer=null,active=null,docRef=null,epoch=null,baseline=null,expectedLoad=false,needsPark=false;
+let pendingErrors={count:0,records:[]}, note='Ready. No portfolio loaded until Start or Resume.';
+const aborted=reason=>Object.assign(Error(String(reason||'Interrupted')),{name:'AbortError'});
+function persist(){saved.run=run;saved.receipts=saved.receipts.slice(-MAX_RECEIPTS);try{sessionStorage.setItem(KEY,JSON.stringify(saved))}catch{storageAvailable=false}}
+function storeReceipt(row){saved.receipts.push(row);saved.receipts=saved.receipts.slice(-MAX_RECEIPTS);persist()}
+if(run){
+ if(run.pending){storeReceipt({runId:run.id,epoch:run.pending.epoch||'previous document',cycle:run.pending.cycle,started:run.pending.started,ended:iso(now()),result:'INTERRUPTED',steps:[],findings:['Harness refreshed before the previous cycle completed. No success inferred.']});run.pending=null}
+ if(now()>=run.deadline&&['running','paused'].includes(run.phase))run.phase='completed';
+ else if(run.phase==='running'||run.phase==='paused'){run.phase='paused';note='Saved session paused after refresh. Resume creates a new document epoch; prior metrics are retained but not compared as continuous DOM state.'}
+ persist()
+}
+function render(){
+ const live=run&&run.phase==='running',paused=run&&run.phase==='paused'&&now()<run.deadline;
+ controls.start.disabled=Boolean(active||live||paused);
+ const durationControl=document.getElementById('duration');if(durationControl)durationControl.disabled=controls.start.disabled;
+ controls.pause.disabled=!live;controls.resume.disabled=!paused||Boolean(active);
+ controls.stop.disabled=!run||!['running','paused'].includes(run.phase);
+ controls.download.disabled=saved.receipts.length===0;
+ const next=live?('\nNext due: '+iso(run.nextDue)+'  |  cutoff: '+iso(run.deadline)):run?('\nCutoff: '+iso(run.deadline)+'  |  state: '+run.phase):'';
+ statusBox.textContent=note+next+(storageAvailable?'':'\nSession storage is unavailable; receipts are in memory only.');
+ const rows=saved.receipts, current=run?rows.filter(r=>r.runId===run.id):[];
+ const count=kind=>current.filter(r=>r.result===kind).length;
+ totals.textContent=rows.length?('Saved '+rows.length+' / '+MAX_RECEIPTS+' receipts'+(run?' · current run: '+count('PASS')+' pass, '+count('FINDINGS')+' findings, '+count('FAIL')+' fail, '+count('INTERRUPTED')+' interrupted':'')+'\nDocument epoch: '+(epoch?.id||'not loaded')):'No cycle receipts.';
+ out.textContent=rows.length?rows.map(r=>{
+  const m=r.metrics,d=r.drift;
+  const summary=m?'  DOM '+m.nodes+' (Δ '+(d?.nodeDelta??'baseline')+'); media '+m.activeMedia+' active / '+m.videoCount+' video elements; '+m.viewportCanvases+' viewport canvases; geometry max Δ '+(d?.maxGeometryDelta??'baseline')+'px; parked '+(r.parked?'yes':'no'):'';
+  const checks=(r.steps||[]).map(x=>'  '+x.state+' '+x.name+' — '+x.detail);
+  const issues=(r.findings||[]).map(x=>'  NOTE '+x);
+  const errors=r.errors?.count?['  Observed browser errors ('+r.errors.count+'): '+r.errors.records.map(e=>e.kind+': '+e.message).join(' | ')]:[];
+  return [r.started+'  cycle '+r.cycle+'  ['+r.result+']  '+(r.epoch||'no document')+'  ['+((r.lateMs??0)/1000).toFixed(1)+'s late]',...checks,...(summary?[summary]:[]),...issues,...errors,'  Ended '+r.ended].join('\n')
+ }).join('\n\n'):'No cycle receipts.';
+}
+function setNote(s){note=s;render()}
+function clearSchedule(){if(timer!==null){clearTimeout(timer);timer=null}}
+function clearCutoff(){if(cutoffTimer!==null){clearTimeout(cutoffTimer);cutoffTimer=null}}
+function watchCutoff(){
+ clearCutoff();
+ if(!run||!['running','paused'].includes(run.phase))return;
+ const current=run;
+ cutoffTimer=setTimeout(()=>{
+  cutoffTimer=null;
+  if(run!==current||!['running','paused'].includes(current.phase))return;
+  if(active)active.controller.abort('Session time limit reached');
+  else complete();
+ },Math.max(0,current.deadline-now()));
+}
+function safeFrame(){try{const w=frame.contentWindow,d=frame.contentDocument;return w&&d&&w.location.origin===location.origin&&w.location.pathname==='/'?{w,d}:null}catch{return null}}
+function observed(kind,msg){
+ const clean=String(msg||'Unspecified local browser error').replace(/https?:\/\/[^\s?#]+[?#][^\s]*/g,x=>x.split(/[?#]/)[0]).slice(0,240);
+ pendingErrors.count++;
+ if(pendingErrors.records.length<12)pendingErrors.records.push({at:iso(now()),kind,message:clean})
+}
+function bundleMarkers(d){
+ // At document creation script elements can still be absent. Capture actual
+ // built app route filenames rather than guessing the version from local time.
+ if(!d)return [];
+ const scripts=[...d.querySelectorAll('script[src]')].map(e=>e.getAttribute('src')||'');
+ const sheets=[...d.querySelectorAll('link[rel=stylesheet]')].map(e=>e.getAttribute('href')||'');
+ const pattern=/^\/_next\/static\/(?:chunks\/app\/(?:layout|page)-[a-f0-9]+\.js|css\/[a-f0-9]+\.css)$/;
+ return [...new Set([...scripts,...sheets].filter(path=>pattern.test(path)))].sort();
+}
+function attachDocument(d,w){
+ if(docRef===d)return;
+ docRef=d;baseline=null;epoch={id:'document-'+(++saved.epochs),openedAt:now(),firstScripts:bundleMarkers(d)};
+ persist();
+ d.addEventListener('click',e=>{
+   const target=e.target instanceof w.Element?e.target:null,a=target?.closest('a[href]');
+   if(a&&!expectedAnchors.has(a.getAttribute('href'))){e.preventDefault();e.stopImmediatePropagation();observed('guard','Blocked a non-section link in read-only QA')}
+   const button=target?.closest('form button, form input[type=submit]');
+   if(button&&(button.type==='submit'||button.getAttribute('type')==='submit')){e.preventDefault();e.stopImmediatePropagation();observed('guard','Blocked a form submit control')}
+ },true);
+ d.addEventListener('submit',e=>{e.preventDefault();e.stopImmediatePropagation();observed('guard','Blocked form submission')},true);
+ w.addEventListener('error',e=>{
+  if(e.target&&e.target!==w&&e.target.tagName)observed('resource',e.target.tagName+' '+(e.target.getAttribute('src')||e.target.getAttribute('href')||''));
+  else observed('runtime',e.message||e.error?.message)
+ },true);
+ w.addEventListener('unhandledrejection',e=>observed('rejection',e.reason?.message||String(e.reason)))
+}
+frame.addEventListener('load',()=>{
+ const current=safeFrame();
+ if(expectedLoad&&current){expectedLoad=false;attachDocument(current.d,current.w);return}
+ if(docRef&&current?.d!==docRef){
+   observed('navigation','The iframe document changed unexpectedly; continuity ended.');
+   docRef=null;baseline=null;epoch=null;
+   if(run&&run.phase==='running'){run.phase='paused';clearSchedule();active?.controller.abort('Unexpected iframe navigation');persist();setNote('Unexpected iframe navigation. Session paused; no continuity result inferred.')}
+ }
+});
+function verifyDocument(){const r=safeFrame();if(!r||!docRef||r.d!==docRef)throw Error('Expected same-origin portfolio document is not available');return r}
+function guard(signal,limit){
+ if(signal?.aborted)throw aborted(signal.reason);
+ if(now()>=limit)throw aborted('Session time limit reached');
+ if(document.hidden)throw aborted('QA tab became hidden');
+}
+function sleep(ms,signal){
+ return new Promise((resolve,reject)=>{
+  if(signal?.aborted){reject(aborted(signal.reason));return}
+  const t=setTimeout(()=>{signal?.removeEventListener('abort',cancel);resolve()},ms);
+  function cancel(){clearTimeout(t);signal.removeEventListener('abort',cancel);reject(aborted(signal.reason))}
+  signal?.addEventListener('abort',cancel,{once:true});
+ })
+}
+async function until(fn,label,signal,limit,ms=11000){
+ const end=Math.min(now()+ms,limit);
+ while(now()<end){guard(signal,limit);const x=fn();if(x)return x;await sleep(85,signal)}
+ guard(signal,limit);throw Error('Timed out: '+label)
+}
+async function loadReady(signal,limit){
+ guard(signal,limit);
+ let r=safeFrame();
+ if(!r){
+  if(frame.getAttribute('src')!=='/'){expectedLoad=true;frame.setAttribute('src','/')}
+  r=await until(safeFrame,'local portfolio document',signal,limit,18000)
+ }
+ if(docRef&&docRef!==r.d)throw Error('Unexpected replacement of the existing portfolio document');
+ attachDocument(r.d,r.w);
+ // Local resource-failure fixtures use a QA-only cookie. Do not silently alter a
+ // selected scenario or claim that intentional blocking was normal continuity.
+ if(/(?:^|;\s*)original_static_qa=(?:blocked|projects)(?:;|$)/.test(r.d.cookie))throw Error('Local deliberate failure fixture is active; stop this run and select ordinary preview.');
+ await until(()=>{const d=verifyDocument().d;return d.body?.dataset.portfolioHydrated==='true'&&d.querySelector('main h1')&&!d.querySelector('[aria-label="Loading portfolio"]')},'portfolio hydration',signal,limit,20000);
+ const {w}=verifyDocument();
+ if(w.innerWidth!==WIDTH||w.innerHeight!==HEIGHT)throw Error('Mobile fixture viewport differs: '+w.innerWidth+' × '+w.innerHeight);
+ return verifyDocument()
+}
+function inViewport(el,w,px=6){if(!el)return false;const r=el.getBoundingClientRect();return r.width>0&&r.height>0&&r.right>0&&r.left<w.innerWidth&&r.bottom>px&&r.top<w.innerHeight-px}
+async function settle(signal,limit,maxMs=4500){
+ // Elements expanding/collapsing can change document height while Lenis's
+ // ResizeObserver is still in its 250 ms debounce window. Wait beyond that
+ // period and do not count transiently stationary animated scroll as settled.
+ let last=null,steadyFrom=null;const end=Math.min(now()+maxMs,limit);
+ while(now()<end){guard(signal,limit);const {w,d}=verifyDocument();
+  const value={y:w.scrollY,height:d.documentElement.scrollHeight};
+  const quiet=!d.documentElement.classList.contains('lenis-scrolling');
+  if(quiet&&last&&Math.abs(value.y-last.y)<=1&&Math.abs(value.height-last.height)<=1){
+   if(steadyFrom===null)steadyFrom=now();
+   if(now()-steadyFrom>=450)return;
+  }else steadyFrom=null;
+  last=value;await sleep(90,signal)
+ }
+ guard(signal,limit);throw Error('Viewport and document height did not settle within bounded wait')
+}
+function immediateScroll(el,offset=0){
+ const {w}=verifyDocument();w.scrollTo({top:Math.max(0,w.scrollY+el.getBoundingClientRect().top-offset),behavior:'instant'})
+}
+async function scrollVisible(el,signal,limit){
+ const {w}=verifyDocument();immediateScroll(el,Math.max(20,w.innerHeight*.36));
+ await until(()=>inViewport(el,verifyDocument().w),'requested element visible',signal,limit,2500);await settle(signal,limit)
+}
+function pass(steps,name,detail){steps.push({state:'PASS',name,detail})}
+function assertCheck(ok,steps,name,detail){if(!ok){steps.push({state:'FAIL',name,detail});throw Error(name+': '+detail)}pass(steps,name,detail)}
+function anchorSnapshot(id){
+ const {d,w}=verifyDocument(),hash='#'+id,el=d.getElementById(id),h=el?.querySelector('h2');
+ const r=el?.getBoundingClientRect(),hr=h?.getBoundingClientRect(),nav=d.querySelector('#portfolio-navigation'),a=nav?.querySelector('a[href="'+hash+'"]');
+ const rect=x=>x?{top:round(x.top),bottom:round(x.bottom),left:round(x.left),right:round(x.right)}:null;
+ const focus=d.activeElement;
+ return {hash:w.location.hash,y:round(w.scrollY),height:d.documentElement.scrollHeight,viewport:w.innerHeight,
+  section:rect(r),heading:rect(hr),headingPresent:Boolean(h),headingVisible:Boolean(h&&inViewport(h,w)),
+  navInert:nav?nav.inert:null,anchorPresent:Boolean(a),anchorFocused:a===focus,
+  focused:focus===el?'destination':focus===a?'navigation link':focus?.id||focus?.tagName||null,
+  scrolling:d.documentElement.classList.contains('lenis-scrolling')};
+}
+function anchorArrived(sample,hash){
+ const r=sample.section;
+ // Keep the original top/bottom anchor alignment thresholds. Also verify
+ // a genuine rendered heading is in the viewport, not merely in the DOM.
+ return sample.hash===hash&&Boolean(sample.headingPresent&&sample.headingVisible&&r&&
+  r.top<=sample.viewport*.24&&r.bottom>sample.viewport*.35);
+}
+function printedAnchor(s){
+ return JSON.stringify(s);
+}
+async function visit(id,steps,findings,signal,limit){
+ guard(signal,limit);
+ const hash='#'+id;
+ // A keyboard-equivalent section action: expose the original nav, focus the
+ // requested live link, then activate it. Do not set the hash or scroll to
+ // the section here; those remain application's own responsibility.
+ async function activate(){
+  await settle(signal,limit);
+  const {d}=verifyDocument(),trigger=d.querySelector('button[aria-controls="portfolio-navigation"]');
+  if(!trigger)throw Error('Missing original section-navigation trigger');
+  trigger.focus({preventScroll:true});
+  const anchor=await until(()=>{
+   const nav=verifyDocument().d.querySelector('#portfolio-navigation');
+   return nav&&!nav.inert?nav.querySelector('a[href="'+hash+'"]'):null
+  },'section navigation link '+hash,signal,limit,4000);
+  if(anchor.getAttribute('href')!==hash||!expectedAnchors.has(hash))throw Error('Unexpected link target; not activated');
+  anchor.focus({preventScroll:true});
+  await until(()=>{
+   const {d}=verifyDocument(),nav=d.querySelector('#portfolio-navigation');
+   return d.activeElement===anchor&&nav&&!nav.inert&&anchor.isConnected
+  },'focus on original '+hash+' link',signal,limit,2000);
+  anchor.click();
+  // Record immediately after the actual click; use a delayed state if a
+  // mount/scroll is pending. No browser mutation in these snapshots.
+  const click=anchorSnapshot(id);
+  try{
+   await until(()=>anchorArrived(anchorSnapshot(id),hash),'actual anchor and rendered '+id+' heading',signal,limit,14000);
+   await settle(signal,limit);
+   const final=anchorSnapshot(id);
+   if(!anchorArrived(final,hash))throw Error('Anchor moved outside strict bounds after settling');
+   return final;
+  }catch(e){
+   if(e.name==='AbortError')throw e;
+   throw Error(e.message+'; immediate='+printedAnchor(click)+'; pre-park='+printedAnchor(anchorSnapshot(id)));
+  }
+ }
+ let final;
+ try{final=await activate()}
+ catch(e){
+  if(e.name==='AbortError')throw e;
+  // One ordinary second activation can establish a recoverable first-try
+  // problem, but never turn it into a clean pass. Preserve failed snapshot.
+  findings.push('First navigation attempt '+hash+' failed: '+e.message);
+  steps.push({state:'FAIL',name:'First return via '+hash,detail:e.message});
+  try{final=await activate()}
+  catch(second){if(second.name==='AbortError')throw second;throw Error('Reactivation '+hash+' also failed: '+second.message)}
+  steps.push({state:'NOTE',name:'Reactivation '+hash,detail:'A second actual link action recovered. First-try failure retained; no clean PASS.'});
+ }
+ assertCheck(anchorArrived(final,hash),steps,'Return via '+hash,'actual settled '+printedAnchor(final));
+ return verifyDocument().d.getElementById(id);
+}
+async function skillCheck(about,steps,signal,limit){
+ const button=await until(()=>about.querySelector('button[aria-label="Python"][aria-controls]'),'Python skill control',signal,limit,8000);
+ await scrollVisible(button,signal,limit);
+ const {d,w}=verifyDocument(),detail=()=>d.getElementById(button.getAttribute('aria-controls'));
+ button.focus({preventScroll:true});
+ if(button.getAttribute('aria-expanded')==='true'){
+  button.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+  await until(()=>button.getAttribute('aria-expanded')==='false','close stale disclosure',signal,limit,1500);
+  steps.push({state:'NOTE',name:'Skill was already expanded',detail:'Closed the stale state before the test; no fresh open inferred.'})
+ }
+ button.click();
+ await until(()=>button.getAttribute('aria-expanded')==='true'&&detail()?.getAttribute('aria-hidden')==='false','skill details expanded',signal,limit,4000);
+ await sleep(340,signal);
+ const pop=detail(),r=pop.getBoundingClientRect();
+ assertCheck(pop.textContent.includes('Python')&&button.getAttribute('aria-describedby')===pop.id&&r.width>0&&r.left>=-1&&r.right<=w.innerWidth+1,steps,'Skill expands','real description exposed; bounds '+round(r.left)+'…'+round(r.right)+'px');
+ button.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+ await until(()=>button.getAttribute('aria-expanded')==='false'&&detail()?.getAttribute('aria-hidden')==='true','Escape dismisses skill detail',signal,limit,3000);
+ assertCheck(d.activeElement===button,steps,'Escape restores/retains skill focus','closed disclosure; original native skill button focused')
+}
+async function projectCheck(projects,steps,signal,limit){
+ // Start each cycle with the real native-scroll Vortex, then preserve the
+ // original disclosure/collapse regression in the optional accessible list.
+ // No manual carousel control is permitted. Restore the animated gallery via
+ // its existing explicit list exit only if the preceding cycle left it open.
+ const {d,w}=verifyDocument();
+ if(!projects.querySelector('.orbit-compact-stage')){
+  const back=[...projects.querySelectorAll('button')].find(b=>b.textContent.trim()==='Back to animated gallery');
+  if(back){back.click();await until(()=>projects.querySelector('.orbit-compact-stage'),'restore ordinary native-scroll Vortex',signal,limit,8000)}
+ }
+ const stage=await until(()=>projects.querySelector('.orbit-compact-stage'),'real native project scroll corridor',signal,limit,8000);
+ const slabs=()=>[...stage.querySelectorAll('[data-vortex-index]')],front=()=>slabs().filter(x=>!x.inert&&x.querySelector('a')?.tabIndex===0);
+ assertCheck(slabs().length===6&&stage.querySelectorAll('.orbit-index-buttons button,[aria-label="Previous project"],[aria-label="Next project"]').length===0,steps,'Native mobile Vortex','six authored card planes and no manual carousel navigation');
+ for(const [portion,index] of [[.03,0],[.572,3],[.95,5],[.03,0]]){
+  guard(signal,limit);const host=stage.parentElement,travel=host.getBoundingClientRect().height-stage.clientHeight;
+  w.scrollTo({top:w.scrollY+host.getBoundingClientRect().top+travel*portion,behavior:'instant'});
+  await until(()=>front().length===1&&Number(front()[0].dataset.vortexIndex)===index,'native scroll foreground '+(index+1),signal,limit,6000);
+  await sleep(250,signal);const card=front()[0],box=card.getBoundingClientRect();
+  assertCheck(stage.scrollTop===0&&front().length===1&&Number(card.dataset.vortexIndex)===index&&box.left>=-2&&box.right<=w.innerWidth+2&&box.top>=-2&&box.bottom<=w.innerHeight+2&&d.documentElement.scrollWidth<=d.documentElement.clientWidth+1,steps,'Native scroll project '+(index+1),'actual foreground '+card.querySelector('h3')?.textContent.trim()+'; no internal scroll');
+ }
+ const presentation=await until(()=>projects.querySelector('.orbit-compact-stage .orbit-list-link')||
+    (projects.querySelectorAll('.archive-study').length===6 && 'list'),'available project presentation',signal,limit,8000);
+ if(presentation!=='list'){
+    if(presentation.textContent.trim()!=='View as list')throw Error('Unexpected project presentation action');
+    presentation.click();assertCheck(true,steps,'Choose original list','Visible View as list action selected before disclosure/navigation regression');
+ }
+ const cards=await until(()=>{const x=[...projects.querySelectorAll('.archive-study')];return x.length===6?x:false},'six original stacked project cards',signal,limit,8000);
+ assertCheck(cards.every(c=>c.querySelector('h3')?.textContent.trim()),steps,'Original mobile project list','six named project cards');
+ let toggle;
+ try{toggle=await until(()=>[...projects.querySelectorAll('.archive-study button[aria-controls][aria-expanded="false"]')].find(b=>/^Read more about /.test(b.getAttribute('aria-label')||'')),'available clamped project details',signal,limit,1800)}catch(e){if(e.name==='AbortError')throw e}
+ if(!toggle){
+   await scrollVisible(cards[cards.length-1],signal,limit);
+   assertCheck(inViewport(cards[cards.length-1],verifyDocument().w),steps,'Project archive scroll','no visible disclosure offered; actual last project card reached');
+   return
+ }
+ await scrollVisible(toggle,signal,limit);
+ const description=d.getElementById(toggle.getAttribute('aria-controls'));
+ if(!description)throw Error('Actual project description missing');
+ const originalText=description.textContent,before=description.getBoundingClientRect().height;
+ const label=(toggle.getAttribute('aria-label')||'').replace(/^Read more about /,'');
+ toggle.focus({preventScroll:true});toggle.click();
+ await until(()=>toggle.getAttribute('aria-expanded')==='true'&&!description.className.includes('line-clamp'),'project paragraph really expands',signal,limit,3000);
+ await sleep(150,signal);
+ assertCheck(description.textContent===originalText&&description.getBoundingClientRect().height>=before-1,steps,'Project details expand','same original '+label+' paragraph; '+round(before)+'px → '+round(description.getBoundingClientRect().height)+'px');
+ toggle.click();
+ await until(()=>toggle.getAttribute('aria-expanded')==='false'&&description.className.includes('line-clamp'),'project returns to clamped paragraph',signal,limit,3000);
+ assertCheck(description.textContent===originalText,steps,'Project details collapse','same paragraph, original text retained')
+}
+function contactElements(){
+ const {d}=verifyDocument(),section=d.getElementById('contact');if(!section)return null;
+ return {section,link:section.querySelector('a[href^="mailto:"]'),form:section.querySelector('form'),poster:[...section.querySelectorAll('img')].find(i=>(i.currentSrc||i.getAttribute('src')||'').includes('moon-walk-poster'))}
+}
+async function contactCheck(contact,steps,signal,limit){
+ const {link,form}=await until(()=>{const c=contactElements();return c?.link&&c.form?c:false},'original contact information and form',signal,limit,8000);
+ const {w}=verifyDocument();
+ const address=link.textContent.trim(),parts=[...link.querySelectorAll('span')].map(x=>x.getBoundingClientRect());
+ assertCheck(address==='arnavpratap2003@gmail.com'&&link.getAttribute('href')==='mailto:'+address&&parts.length===2&&parts.every(r=>r.width>0&&r.left>=-1&&r.right<=w.innerWidth+1),steps,'Contact address intact','exact authored address and domain, both spans inside mobile width');
+ const fields=[...form.querySelectorAll('input[name],textarea[name]')],names=fields.map(x=>x.name).sort().join(',');
+ assertCheck(names==='email,message,name,subject',steps,'Contact entry controls','four original fields present');
+ if(fields.some(e=>e.value!=='')){
+  if(run?.phase==='running')run.phase='paused';
+  throw Error('Contact contains visitor-entered text. Left untouched and paused; no values recorded.')
+ }
+ const button=form.querySelector('button[type="submit"]');
+ if(!button)throw Error('Contact entry button missing');
+ await scrollVisible(button,signal,limit);
+ assertCheck(button.textContent.trim()==='Open email draft'&&!button.disabled&&inViewport(button,w),steps,'Read-only contact entry','preview draft action visible/enabled; never activated')
+}
+function snapshot(){
+ const {d,w}=verifyDocument(),c=contactElements(),root=c?.section?.querySelector('section')||c?.section;
+ if(!root||!c.form||!c.link||!c.poster)throw Error('Contact parking elements missing');
+ const rr=root.getBoundingClientRect(),heading=root.querySelector('h2'),hr=heading?.getBoundingClientRect(),fr=c.form.getBoundingClientRect(),lr=c.link.getBoundingClientRect();
+ const allMedia=[...d.querySelectorAll('video,audio')],canvases=[...d.querySelectorAll('canvas')];
+ return {
+  nodes:d.getElementsByTagName('*').length, main:d.querySelectorAll('main').length,mainH1:d.querySelectorAll('main h1').length,navigation:d.querySelectorAll('#portfolio-navigation').length,
+  sectionCounts:Object.fromEntries([...expectedAnchors].map(h=>[h,d.querySelectorAll(h).length])),
+  contactForms:d.querySelectorAll('#contact form').length, videoCount:d.querySelectorAll('video').length,
+  activeMedia:allMedia.filter(m=>!m.paused&&!m.ended).length, mediaSources:allMedia.filter(m=>Boolean(m.currentSrc||m.getAttribute('src')||m.querySelector('source[src]'))).length,
+  canvases:canvases.length,viewportCanvases:canvases.filter(x=>inViewport(x,w)&&w.getComputedStyle(x).visibility!=='hidden').length,
+  scrollWidth:d.documentElement.scrollWidth,clientWidth:d.documentElement.clientWidth,
+  posterVisible:c.poster.complete&&c.poster.naturalWidth>0&&inViewport(c.poster,w),
+  heroAmbient:d.querySelector('[data-portfolio-hero]')?.dataset.portfolioAmbient,heroShard:d.querySelector('.shard-rotate')?w.getComputedStyle(d.querySelector('.shard-rotate')).animationPlayState:null,loaderPresent:!!d.querySelector('[aria-label="Loading portfolio"]'),
+  geometry:{documentHeight:d.documentElement.scrollHeight,contactDocumentTop:round(rr.top+w.scrollY),contactHeight:round(rr.height),contactHeadingOffset:round((hr?.top??rr.top)-rr.top),formOffset:round(fr.top-rr.top),formHeight:round(fr.height),addressOffset:round(lr.top-rr.top)}
+ }
+}
+function examine(metrics,findings,steps){
+ const rootsOK=metrics.main===1&&metrics.mainH1===1&&metrics.navigation===1&&metrics.contactForms===1&&Object.values(metrics.sectionCounts).every(n=>n===1);
+ if(!rootsOK)findings.push('Unexpected main, navigation, section or contact-form cardinality: '+JSON.stringify({main:metrics.main,h1:metrics.mainH1,nav:metrics.navigation,sections:metrics.sectionCounts,forms:metrics.contactForms}));else pass(steps,'Stable page structure','one main/h1/navigation, one copy of each section/form');
+ if(metrics.scrollWidth>metrics.clientWidth+1)findings.push('Mobile horizontal overflow: '+metrics.scrollWidth+' / '+metrics.clientWidth+'px');
+ const parkOK=metrics.posterVisible&&metrics.videoCount===0&&metrics.activeMedia===0&&metrics.mediaSources===0&&metrics.viewportCanvases===0&&metrics.heroAmbient==='idle'&&metrics.heroShard==='paused'&&!metrics.loaderPresent;
+ if(!parkOK)findings.push('Parking check: poster/media/canvas observation is not the expected inactive mobile state. Stop and inspect.');else pass(steps,'Settled Contact poster','decoded poster; no video/source/viewport canvas, offscreen hero animation parked, loader gone');
+ let drift={nodeDelta:0,maxGeometryDelta:0,geometryDeltas:{}};
+ if(!baseline)baseline=metrics;
+ else{
+  drift.nodeDelta=metrics.nodes-baseline.nodes;
+  for(const [k,v] of Object.entries(metrics.geometry)){const delta=round(v-baseline.geometry[k]);drift.geometryDeltas[k]=delta;drift.maxGeometryDelta=Math.max(drift.maxGeometryDelta,Math.abs(delta))}
+  if(Math.abs(drift.nodeDelta)>Math.max(40,Math.ceil(baseline.nodes*.05)))findings.push('DOM element-count drift '+drift.nodeDelta+' relative to same-document first settled park; observation, not a measured leak.');
+  if(drift.maxGeometryDelta>8)findings.push('Settled geometry drift above 8px relative to the same document epoch: '+JSON.stringify(drift.geometryDeltas));
+  if(metrics.canvases!==baseline.canvases)findings.push('Total canvas element count changed '+baseline.canvases+' → '+metrics.canvases+'; this is not a GPU resource measurement.');
+ }
+ return {parkOK,drift}
+}
+async function park(steps,findings){
+ const r=safeFrame();if(!r||!docRef||r.d!==docRef)return null;
+ const c=contactElements();
+ if(!c?.section)return null;
+ // Use a safe direct viewport scroll for parking, even after an interrupted
+ // cycle. Never manufacture an anchor navigation success by changing history.
+ immediateScroll(c.section,0);
+ if(document.hidden){needsPark=true;return {deferred:true}}
+ const limit=now()+9000;
+ try{
+  await until(()=>{const x=contactElements();return x?.form&&x.link&&x.poster?.complete&&x.poster.naturalWidth>0},'Contact parking and decoded poster',null,limit,8000);
+  immediateScroll(c.section,0);await settle(null,limit,3000);await sleep(420);
+  guard(null,limit);
+  const m=snapshot(),checked=examine(m,findings,steps);
+  needsPark=!checked.parkOK;return {metrics:m,drift:checked.drift,parkOK:checked.parkOK}
+ }catch(e){
+  needsPark=true;
+  if(document.hidden)return {deferred:true};
+  findings.push('Unable to verify settled Contact parking: '+e.message);return {parkOK:false}
+ }
+}
+function complete(message='Selected wall-clock window ended. No further cycles.'){
+ clearSchedule();clearCutoff();if(run){run.phase='completed';run.pending=null;persist()}setNote(message)
+}
+function schedule(immediate=false){
+ clearSchedule();
+ if(!run||run.phase!=='running'||active)return;
+ if(now()>=run.deadline){complete();return}
+ if(immediate)run.nextDue=now();
+ persist();
+ if(document.hidden){timer=setTimeout(()=>{if(run?.phase==='running'&&now()>=run.deadline&&!active)complete()},Math.max(0,run.deadline-now()));setNote('QA tab hidden. No catch-up or hidden-tab geometry claims; waiting for visibility.');return}
+ const due=Math.min(run.nextDue,run.deadline);
+ timer=setTimeout(()=>{timer=null;if(run?.phase!=='running')return;if(now()>=run.deadline){complete();return}if(document.hidden){schedule();return}void cycle(due)},Math.max(0,due-now()));
+ setNote(!epoch?'Scheduled initial check. No portfolio loaded until the check begins.':needsPark?'Waiting for next cycle to re-verify Contact parking.':'Scheduled. Holding the same mobile Contact poster between completed cycles.')
+}
+async function cycle(due){
+ if(active||!run||run.phase!=='running')return;
+ const current=run,started=now(),controller=new AbortController(),signal=controller.signal;
+ current.cycle=(current.cycle||0)+1;const cycleNo=current.cycle,steps=[],findings=[];
+ active={controller,cycle:cycleNo};current.pending={cycle:cycleNo,started:iso(started),epoch:epoch?.id};persist();setNote('Cycle '+cycleNo+' running actual local interactions…');
+ const deadlineTimer=setTimeout(()=>controller.abort('Session time limit reached'),Math.max(0,current.deadline-now()));
+ let result='PASS',p=null;
+ try{
+  await loadReady(signal,current.deadline);
+  current.pending.epoch=epoch.id;persist();
+  assertCheck(verifyDocument().w.innerWidth===WIDTH&&verifyDocument().w.innerHeight===HEIGHT,steps,'Fixed mobile viewport','390 × 844 actual CSS pixels');
+  if(needsPark){const previous=await park(steps,findings);if(!previous?.parkOK)throw Error('Previous interrupted park was not verified');}
+  const about=await visit('about',steps,findings,signal,current.deadline);await skillCheck(about,steps,signal,current.deadline);
+  const experience=await visit('experience',steps,findings,signal,current.deadline);
+  const articles=await until(()=>{const x=[...experience.querySelectorAll('article')];return x.length>=3?x:false},'original timeline entries',signal,current.deadline,6000);
+  assertCheck(articles.length===3,steps,'Experience timeline','three original visible-list entries retained');
+  const projects=await visit('projects',steps,findings,signal,current.deadline);await projectCheck(projects,steps,signal,current.deadline);
+  const contact=await visit('contact',steps,findings,signal,current.deadline);await contactCheck(contact,steps,signal,current.deadline);
+ }catch(e){
+   result=e?.name==='AbortError'||signal.aborted?'INTERRUPTED':'FAIL';findings.push(String(e?.message||e));
+ }finally{
+   clearTimeout(deadlineTimer);
+   if(safeFrame()?.d===docRef&&docRef){try{p=await park(steps,findings)}catch(e){findings.push('Parking exception: '+String(e?.message||e))}}
+   if(!p?.parkOK&&!p?.deferred&&current.phase==='running'){current.phase='paused';findings.push('Session paused to avoid leaving a potentially active foreground.')}
+   if(p?.deferred){findings.push('Parking measurement deferred while QA tab hidden; recheck before another visible cycle.');if(result==='PASS')result='INTERRUPTED'}
+   const errors=pendingErrors;pendingErrors={count:0,records:[]};
+   if(errors.count)findings.push('Browser/resource errors observed since previous receipt; inspect samples.');
+   if(result==='PASS'&&findings.length)result='FINDINGS';
+   if(result==='PASS'&&!p?.parkOK)result='FAIL';
+   if(epoch&&docRef&&safeFrame()?.d===docRef){const measured=bundleMarkers(docRef);if(measured.length)epoch.firstScripts=measured}
+   const row={harnessRevision:HARNESS_REVISION,runId:current.id,epoch:epoch?.id||'none',documentOpenedAt:epoch?iso(epoch.openedAt):null,buildScriptMarker:epoch?.firstScripts||[],cycle:cycleNo,scheduled:iso(due),started:iso(started),ended:iso(now()),lateMs:Math.max(0,started-due),result,parked:Boolean(p?.parkOK),steps,findings,metrics:p?.metrics||null,drift:p?.drift||null,errors};
+   current.pending=null;active=null;
+   // Schedule from the actual start; a delayed tab never triggers a short burst
+   // of catch-up cycles. The selected original deadline remains unchanged.
+   const cadence=current.intervalMs||INTERVAL;
+   current.nextDue=Math.max(due+cadence,started+cadence);
+   if(current.nextDue<=now())current.nextDue=now()+cadence;
+   storeReceipt(row);
+   if(now()>=current.deadline){complete();return}
+   if(current.phase==='running')schedule();
+   else setNote((current.phase==='paused'?'Paused':'Stopped')+'. Last cycle '+cycleNo+': '+result+'. '+(p?.parkOK?'Same document parked on Contact.':'See parking finding; no success inferred.'))
+ }
+}
+controls.start.onclick=()=>{
+ if(active||run&&['running','paused'].includes(run.phase)&&now()<run.deadline)return;
+ const requested=Number(document.getElementById('duration')?.value)||2,hours=sessionIntervals.has(requested)?requested:2;
+ const durationMs=hours*60*60*1000,intervalMs=sessionIntervals.get(hours)*60*1000;
+ const start=now();run={id:'session-'+start,started:start,deadline:start+durationMs,durationMs,intervalMs,nextDue:start,cycle:0,phase:'running',pending:null};
+ baseline=null;persist();watchCutoff();schedule(true);
+};
+controls.pause.onclick=()=>{
+ if(run?.phase!=='running')return;
+ run.phase='paused';clearSchedule();active?.controller.abort('Pause requested');persist();setNote(active?'Pausing current check and parking safely…':'Paused. Current iframe unchanged; no scheduled actions.')
+};
+controls.resume.onclick=()=>{
+ if(!run||run.phase!=='paused'||active)return;
+ if(now()>=run.deadline){complete('Saved session window expired. No automatic restart.');return}
+ run.phase='running';persist();watchCutoff();schedule(true)
+};
+controls.stop.onclick=()=>{
+ if(!run||!['running','paused'].includes(run.phase))return;
+ run.phase='stopped';clearSchedule();clearCutoff();active?.controller.abort('Stop requested');persist();setNote(active?'Stopping current check; parking safely…':'Stopped. No further cycles.')
+};
+controls.download.onclick=()=>{
+ const blob=new Blob([JSON.stringify({schema:1,method:'local same-document DOM cycles, no real submissions',intervalMs:run?.intervalMs||INTERVAL,maxDurationMs:run?.durationMs||DURATION,lastRetained:MAX_RECEIPTS,run,receipts:saved.receipts},null,2)],{type:'application/json'});
+ const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='original-portfolio-mobile-session-receipts.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+};
+document.addEventListener('visibilitychange',()=>{
+ if(run?.phase!=='running')return;
+ if(document.hidden){clearSchedule();active?.controller.abort('QA tab hidden');if(!active)schedule()}
+ else if(!active){if(now()>=run.deadline)complete();else schedule()}
+});
+watchCutoff();render();
+</script>
+</body>
+</html>

@@ -1,14 +1,19 @@
 "use client";
 import { memo, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
-import { m, useReducedMotion, useScroll, useTransform } from 'framer-motion';
+import { m, useReducedMotion, useMotionValue, useTransform } from 'framer-motion';
 import { IconBrandGithub, IconBrandLinkedin, IconMail, IconBrain, IconCode } from '@tabler/icons-react';
 import NeuralCanvas from '@/components/ui/NeuralCanvas';
 import CrystalShards from '@/components/ui/CrystalShards';
 import { useIntroGate } from '@/lib/intro';
+import finishing from './HeroFinishing.module.css';
+import { watchAmbientMotion } from '@/lib/ambient-motion.mjs';
+import { bindHeroScroll } from '@/lib/hero-parallax.mjs';
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 const FULL_NAME = 'ARNAV PRATAP';
+const PORTRAIT_SIZES = '(min-width: 540px) and (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) min(38vw, 66svh, 280px), (max-width: 639px) and (min-height: 780px) min(292px, 36dvh, calc(100vw - 3rem)), (max-width: 639px) min(280px, 34dvh, calc(100vw - 3rem)), (max-width: 1023px) 330px, (max-width: 1279px) 400px, 440px';
+const STATIC_PORTRAIT_SET = [280,440,560,660,880,1016].map(w => `/portrait-sizes/arnav-${w}.webp ${w}w`).join(', ');
 
 // Hero entrance beats, in seconds from the loader's shockwave. Every delay here is relative
 // to the handoff rather than to mount — mount happens behind the opaque loader, so timing
@@ -102,13 +107,13 @@ const TypedName = memo(function TypedName({
   const [firstName, lastName] = shown.split(' ');
 
   return (
-    <span className="col-start-1 row-start-1 whitespace-nowrap">
+    <span aria-hidden="true" className="col-start-1 row-start-1 whitespace-nowrap">
       <span className="text-gradient-display">{firstName}</span>
       {shown.length > FULL_NAME.indexOf(' ') && <br />}
       {lastName !== undefined && <span className="text-gradient-display">{lastName}</span>}
       <span
-        className="text-gradient-cursor cursor-blink inline-block"
-        style={{ marginLeft: '4px', fontWeight: 300 }}
+        className={`text-gradient-cursor ${finishing.titleCursor}`}
+        data-complete={shown === FULL_NAME}
       >
         |
       </span>
@@ -119,8 +124,15 @@ const TypedName = memo(function TypedName({
 export function Hero() {
   const containerRef = useRef<HTMLElement>(null);
   const shouldReduceMotion = useReducedMotion();
-  // Use global scrollY because Hero is sticky and doesn't move relative to the viewport
-  const { scrollY } = useScroll();
+  const [afterglowComplete, setAfterglowComplete] = useState(false);
+  useEffect(() => {
+    const section = containerRef.current;
+    return section ? watchAmbientMotion(section) : undefined;
+  }, []);
+  // Retain the original depth curves with actual document scroll, including
+  // a fast return to the top after a phone orientation change.
+  const scrollY = useMotionValue(0);
+  useEffect(() => bindHeroScroll(window, value => scrollY.set(value)), [scrollY]);
 
   // Cinematic 3D Depth-of-field effects
   // Adjusted parallax for elements inside the Hero (now subtle since they are fixed)
@@ -132,6 +144,13 @@ export function Hero() {
 
   // Gates every entrance beat on the loader's shockwave.
   const introStarted = useIntroGate();
+  // If reduced motion is active when the intro hands off, that one-time
+  // afterglow is consumed. Disabling reduced motion much later must not replay it.
+  useEffect(() => {
+    if (!introStarted || !shouldReduceMotion) return;
+    const frame = requestAnimationFrame(() => setAfterglowComplete(true));
+    return () => cancelAnimationFrame(frame);
+  }, [introStarted, shouldReduceMotion]);
 
   const subtitleContainer = {
     hidden: {},
@@ -155,6 +174,8 @@ export function Hero() {
   return (
     <m.section
       ref={containerRef}
+      data-portfolio-hero=""
+      data-portfolio-ambient="idle"
       className="relative w-full min-h-[100dvh] overflow-hidden"
       style={{
         background: '#06090F'
@@ -193,7 +214,7 @@ export function Hero() {
       {/* Afterglow: picks up the supernova's light exactly where the overlay drops it, so the
           blast appears to wash across the hero rather than cross-fading into an unrelated page.
           Compositor-only (opacity + scale) and unmounted the moment it finishes. */}
-      {introStarted && !shouldReduceMotion && (
+      {introStarted && !shouldReduceMotion && !afterglowComplete && (
         <m.div
           aria-hidden="true"
           className="pointer-events-none absolute left-1/2 top-1/2 h-[120vmax] w-[120vmax] -translate-x-1/2 -translate-y-1/2"
@@ -205,11 +226,13 @@ export function Hero() {
           }}
           initial={{ opacity: 0.85, scale: 0.35 }}
           animate={{ opacity: 0, scale: 1.6 }}
+          onAnimationComplete={() => setAfterglowComplete(true)}
           transition={{ duration: 1.2, ease: [0.22, 1, 0.36, 1] }}
         />
       )}
 
       <CrystalShards y={crystalY} />
+      <div aria-hidden="true" className={finishing.readingScrim} />
 
       {/* Melt the hero backdrop into the next section. The neural canvas and bg image end at the
           section edge, which otherwise reads as a hard horizontal seam. Phone/tablet only: at lg+
@@ -223,20 +246,15 @@ export function Hero() {
         }}
       />
 
-      <div className="relative z-10 mx-auto grid min-h-[100dvh] w-full max-w-7xl grid-cols-1 items-center gap-x-10 px-6 pt-20 pb-8 md:px-12 md:pt-28 md:pb-10 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:px-16 lg:pt-0 lg:pb-0">
+      <div className={`relative z-10 mx-auto grid min-h-[100dvh] w-full max-w-7xl grid-cols-1 items-center gap-x-10 px-6 pt-20 pb-8 md:px-12 md:pt-28 md:pb-10 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:px-16 lg:pt-0 lg:pb-0 ${finishing.heroComposition}`}>
         {/* ---- Left column: identity + actions ---- */}
         <m.div
-          className="flex flex-col items-center text-center lg:items-start lg:text-left"
+          className={`flex flex-col items-center text-center lg:items-start lg:text-left ${finishing.identityColumn}`}
           style={{ y: typographyY, willChange: 'transform' }}
         >
           <m.h1
-            className="font-geist font-extrabold leading-[0.95] tracking-normal grid w-full"
-            style={{
-              // The 44px floor keeps "PRATAP" + cursor inside a 360px content box; above ~520px
-              // wide the vw term takes over, so desktop sizing is unchanged.
-              fontSize: 'clamp(44px, 8.5vw, 104px)',
-              letterSpacing: 0,
-            }}
+            aria-label="Arnav Pratap"
+            className={`font-geist font-extrabold grid w-full ${finishing.nameLockup}`}
             initial={{ opacity: 0 }}
             animate={{ opacity: introStarted ? 1 : 0 }}
             transition={{ delay: BEAT.title, duration: 0.08, ease: 'linear' }}
@@ -251,8 +269,7 @@ export function Hero() {
               <br />
               <span className="text-gradient-display">{FULL_NAME.split(' ')[1]}</span>
               <span
-                className="text-gradient-cursor inline-block"
-                style={{ marginLeft: '4px', fontWeight: 300 }}
+                className={`text-gradient-cursor ${finishing.titleCursor}`}
               >
                 |
               </span>
@@ -261,24 +278,19 @@ export function Hero() {
           </m.h1>
 
           <m.div
-            className="flex flex-col items-center lg:items-start"
+            className={`flex flex-col items-center lg:items-start ${finishing.copyBlock}`}
             initial="hidden"
             animate={introStarted ? 'visible' : 'hidden'}
             variants={subtitleContainer}
           >
             <m.p
-              className="mt-4 md:mt-6 text-balance text-[#FAFAFA] font-inter font-medium"
+              className={`mt-4 md:mt-6 text-balance font-inter font-medium ${finishing.roleLine}`}
               // PERF: no permanent will-change on the entrance-only elements. These animate
               // once at the intro and never again, but a pinned will-change holds a compositor
               // layer for the whole session — and creating them all at once during the reveal
               // cost 43-48ms of Layerize per frame, which was the shatter's real frame budget
               // problem (the canvas itself traced at a fraction of that). Framer applies
               // will-change for the duration of its own animations and clears it afterwards.
-              style={{
-                fontSize: 'clamp(16px, 2.2vw, 24px)',
-                letterSpacing: '0.03em',
-                lineHeight: 1.4,
-              }}
               variants={subtitleLine}
             >
               Full-Stack & AI Engineer building
@@ -288,7 +300,7 @@ export function Hero() {
 
             {/* Status Pill */}
             <m.div
-              className="mt-4 md:mt-6 inline-flex items-center gap-2.5 rounded-full border border-emerald-300/15 bg-emerald-400/8 px-4 py-1.5"
+              className={`mt-4 md:mt-6 inline-flex items-center gap-2.5 rounded-full border px-4 py-1.5 ${finishing.availability}`}
               variants={subtitleLine}
             >
               <span className="relative flex h-2 w-2">
@@ -304,7 +316,7 @@ export function Hero() {
             <m.p
               // Tighter type + tracking on mobile keeps the whole credential on one line; wrapped
               // it split mid-phrase and cost the portrait ~20px of height.
-              className="mt-3 md:mt-4 text-balance font-inter text-[11.5px] tracking-[0.04em] text-white/55 sm:text-[13px] sm:tracking-[0.10em] sm:text-white/50"
+              className={`mt-3 md:mt-4 text-balance font-inter text-[11.5px] sm:text-[13px] ${finishing.credentials}`}
               style={{ lineHeight: 1.5 }}
               variants={subtitleLine}
             >
@@ -315,7 +327,7 @@ export function Hero() {
           <m.div
             // Paired side by side on mobile (flex-1 keeps them exactly equal) rather than stacked:
             // reads as one deliberate control pair and returns ~60px of height to the portrait.
-            className="mt-7 md:mt-9 flex w-full max-w-[340px] flex-row items-center gap-3 sm:max-w-none sm:gap-6"
+            className={`mt-7 md:mt-9 flex w-full max-w-[340px] flex-row items-center gap-3 sm:max-w-none sm:gap-6 ${finishing.actionPair}`}
             initial={{ opacity: 0, y: shouldReduceMotion ? 0 : 20 }}
             animate={introStarted ? { opacity: 1, y: 0 } : { opacity: 0, y: shouldReduceMotion ? 0 : 20 }}
             transition={{ delay: BEAT.actions, duration: 0.4, ease: EASE }}
@@ -323,20 +335,7 @@ export function Hero() {
             <a
               href="#projects"
               data-cursor="hover"
-              className="group relative inline-flex flex-1 sm:flex-none items-center justify-center whitespace-nowrap px-4 sm:px-8 py-3.5 rounded-full text-[#FAFAFA] text-[13px] sm:text-sm font-inter font-medium tracking-[0.04em] sm:tracking-[0.06em] backdrop-glass transition-[transform,border-color,box-shadow] duration-300 hover:-translate-y-[3px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/60"
-              style={{
-                background: 'rgba(255, 255, 255, 0.06)',
-                border: '1px solid rgba(255, 255, 255, 0.15)',
-                transitionTimingFunction: 'cubic-bezier(0.16, 1, 0.3, 1)',
-              }}
-              onMouseEnter={(event) => {
-                event.currentTarget.style.border = '1px solid rgba(255, 255, 255, 0.4)';
-                event.currentTarget.style.boxShadow = 'inset 0 0 20px rgba(255, 255, 255, 0.05)';
-              }}
-              onMouseLeave={(event) => {
-                event.currentTarget.style.border = '1px solid rgba(255, 255, 255, 0.15)';
-                event.currentTarget.style.boxShadow = 'none';
-              }}
+              className={`group relative inline-flex flex-1 sm:flex-none items-center justify-center whitespace-nowrap px-4 sm:px-8 py-3.5 rounded-full text-[#FAFAFA] text-[13px] sm:text-sm font-inter font-medium tracking-[0.04em] sm:tracking-[0.06em] backdrop-glass ${finishing.actionBase} ${finishing.workAction}`}
             >
               Explore My Work
             </a>
@@ -344,17 +343,7 @@ export function Hero() {
             <a
               href="#contact"
               data-cursor="hover"
-              className="inline-flex flex-1 sm:flex-none items-center justify-center whitespace-nowrap px-4 sm:px-8 py-3.5 rounded-full text-[#FAFAFA] text-[13px] sm:text-sm font-inter font-medium tracking-[0.04em] sm:tracking-[0.06em] transition-[transform,filter] duration-300 hover:-translate-y-[3px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/60"
-              style={{
-                background: 'linear-gradient(135deg, #6B48FF 0%, #9B70FF 100%)',
-                transitionTimingFunction: 'cubic-bezier(0.16, 1, 0.3, 1)',
-              }}
-              onMouseEnter={(event) => {
-                event.currentTarget.style.filter = 'saturate(1.3)';
-              }}
-              onMouseLeave={(event) => {
-                event.currentTarget.style.filter = 'saturate(1)';
-              }}
+              className={`inline-flex flex-1 sm:flex-none items-center justify-center whitespace-nowrap px-4 sm:px-8 py-3.5 rounded-full text-[#FAFAFA] text-[13px] sm:text-sm font-inter font-medium tracking-[0.04em] sm:tracking-[0.06em] ${finishing.actionBase} ${finishing.contactAction}`}
             >
               Get In Touch
             </a>
@@ -362,7 +351,7 @@ export function Hero() {
 
           {/* Social links — glass orbs with a rotating gradient ring on hover */}
           <m.div
-            className="mt-6 md:mt-9 flex items-center gap-4"
+            className={`mt-6 md:mt-9 flex items-center gap-4 ${finishing.socialRow}`}
             initial={{ opacity: 0, y: shouldReduceMotion ? 0 : 16 }}
             animate={introStarted ? { opacity: 1, y: 0 } : { opacity: 0, y: shouldReduceMotion ? 0 : 16 }}
             transition={{ delay: BEAT.socials, duration: 0.4, ease: EASE }}
@@ -380,7 +369,7 @@ export function Hero() {
                 {...(href.startsWith('mailto:')
                   ? {}
                   : { target: '_blank', rel: 'noopener noreferrer' })}
-                className="group relative flex h-12 w-12 items-center justify-center rounded-full transition-[transform,box-shadow] duration-300 hover:-translate-y-1 hover:shadow-[0_10px_30px_rgba(107,72,255,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+                className={`group relative flex h-12 w-12 items-center justify-center rounded-full transition-[transform,box-shadow] duration-300 hover:-translate-y-1 hover:shadow-[0_10px_30px_rgba(107,72,255,0.35)] ${finishing.social}`}
               >
                 <span
                   aria-hidden="true"
@@ -388,14 +377,14 @@ export function Hero() {
                 />
                 <span
                   aria-hidden="true"
-                  className="absolute inset-[2px] rounded-full border border-white/15 bg-white/[0.05] backdrop-glass transition-colors duration-300 group-hover:border-transparent group-hover:bg-[#0A0E17]/90"
+                  className={`absolute inset-[2px] rounded-full border backdrop-glass transition-colors duration-300 group-hover:border-transparent ${finishing.socialSurface}`}
                 />
                 <Icon
                   size={20}
                   strokeWidth={1.6}
-                  className="relative z-10 text-white/70 transition-colors duration-300 group-hover:text-white"
+                  className={`relative z-10 transition-colors duration-300 ${finishing.socialIcon}`}
                 />
-                <span className="pointer-events-none absolute top-full left-1/2 mt-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-white/10 bg-[#0A0E17]/90 px-2 py-0.5 text-[10px] tracking-[0.12em] text-white/70 opacity-0 transition-[opacity,transform] duration-300 group-hover:translate-y-1 group-hover:opacity-100">
+                <span className={`pointer-events-none absolute top-full left-1/2 mt-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-white/15 bg-[#0A0E17]/90 px-2 py-0.5 text-[10px] tracking-[0.09em] text-white/90 opacity-0 transition-[opacity,transform] duration-300 ${finishing.socialHint}`}>
                   {label}
                 </span>
               </a>
@@ -405,7 +394,7 @@ export function Hero() {
 
         {/* ---- Right column: portrait composition ---- */}
         <m.div
-          className="relative mt-8 flex justify-center md:mt-14 lg:mt-0 lg:justify-end"
+          className={`relative mt-8 flex justify-center md:mt-14 lg:mt-0 lg:justify-end ${finishing.portraitColumn}`}
           style={{ y: portraitY, willChange: 'transform' }}
           initial={{ opacity: 0, x: shouldReduceMotion ? 0 : 36, scale: shouldReduceMotion ? 1 : 0.94 }}
           animate={
@@ -415,43 +404,58 @@ export function Hero() {
           }
           transition={{ delay: BEAT.portrait, duration: 0.9, ease: EASE }}
         >
-          <div className="hero-portrait-frame relative w-[280px] sm:w-[330px] lg:w-[400px] xl:w-[440px]">
-            {/* Ambient glow bed behind the portrait */}
-            <div
+          <div className={`hero-portrait-frame relative w-[280px] sm:w-[330px] lg:w-[400px] xl:w-[440px] ${finishing.portraitFrame}`}>
+            {/* Retain the original orbit concept, but light its single open filament
+                as a material caught by the existing blue upper-left key light. */}
+            <div aria-hidden="true" className={finishing.portraitGlow} />
+            <svg
               aria-hidden="true"
-              className="absolute -inset-x-20 -top-6 -bottom-12 pointer-events-none"
-              style={{
-                background:
-                  'radial-gradient(ellipse 52% 44% at 50% 52%, rgba(107,72,255,0.30) 0%, rgba(56,89,248,0.14) 46%, transparent 72%)',
-              }}
-            />
-
-            {/* Slow orbital ring with two riding sparks.
-                Outer div owns the centering translate; inner div owns the rotation
-                so the animation's transform doesn't clobber the positioning. */}
-            <div
-              aria-hidden="true"
-              className="absolute left-1/2 top-[40%] -translate-x-1/2 -translate-y-1/2 pointer-events-none"
-              style={{ width: '118%', aspectRatio: '1 / 1' }}
+              focusable="false"
+              className={finishing.trajectory}
+              viewBox="0 0 560 560"
+              data-reveal={introStarted && !shouldReduceMotion}
             >
-              <div className="hero-orbit absolute inset-0 rounded-full border border-dashed border-white/10">
-                <span className="absolute left-1/2 top-0 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#9B70FF] shadow-[0_0_12px_rgba(155,112,255,0.9)]" />
-                <span className="absolute right-0 top-1/2 h-1.5 w-1.5 translate-x-1/2 -translate-y-1/2 rounded-full bg-[#E8F4FF] shadow-[0_0_10px_rgba(232,244,255,0.8)]" />
-              </div>
-            </div>
+              <defs>
+                <linearGradient id="hero-trajectory-light" gradientUnits="userSpaceOnUse" x1="60" y1="100" x2="510" y2="445">
+                  <stop offset="0" stopColor="#5eb8ff" stopOpacity=".10" />
+                  <stop offset=".25" stopColor="#c4eaff" stopOpacity=".82" />
+                  <stop offset=".49" stopColor="#8395f0" stopOpacity=".18" />
+                  <stop offset=".72" stopColor="#c9a0ff" stopOpacity=".62" />
+                  <stop offset="1" stopColor="#745cdb" stopOpacity="0" />
+                </linearGradient>
+                <path id="hero-trajectory-path" d="M54 355C8 273 42 158 143 103C250 45 422 73 501 164C563 237 534 333 455 402C372 474 239 499 119 423" pathLength="100" />
+              </defs>
+              <use href="#hero-trajectory-path" fill="none" stroke="url(#hero-trajectory-light)" strokeWidth="7" className={finishing.trajectoryBloom} />
+              <use href="#hero-trajectory-path" fill="none" stroke="url(#hero-trajectory-light)" strokeWidth=".95" className={finishing.trajectoryLine} />
+              <use href="#hero-trajectory-path" fill="none" stroke="#d1e5ff" strokeWidth="1.35" className={finishing.trajectoryAccent} strokeLinecap="round" />
+              <g className={finishing.trajectoryNode}>
+                <circle cx="143" cy="103" r="5" fill="#83c9ff" opacity=".13" />
+                <circle cx="143" cy="103" r="1.8" fill="#d9f2ff" />
+                <path d="M143 98v10m-5-5h10" stroke="#c9e8ff" strokeWidth=".7" />
+                <circle cx="501" cy="164" r="2.4" fill="#c3a1ff" />
+              </g>
+            </svg>
 
             {/* Portrait, melting into the background at the bottom */}
             <div className="hero-portrait-fade relative z-[1]">
-              <Image
+              {process.env.NEXT_PUBLIC_PORTFOLIO_REVIEW_ASSETS === "1" ? (
+                <picture>
+                  <source type="image/webp" srcSet={STATIC_PORTRAIT_SET} sizes={PORTRAIT_SIZES} />
+                  {/* A native picture keeps the original PNG as an unsupported-format fallback.
+                      eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/hero-portrait-arnav.png" alt="Portrait of Arnav Pratap" width={1016} height={1292}
+                    fetchPriority="high" decoding="async" className={`h-auto w-full select-none ${finishing.portraitImage}`} draggable={false} />
+                </picture>
+              ) : <Image
                 src="/hero-portrait-arnav.png"
                 alt="Portrait of Arnav Pratap"
                 width={1016}
                 height={1292}
                 priority
-                sizes="(max-width: 640px) 280px, (max-width: 1024px) 330px, 440px"
-                className="h-auto w-full select-none"
+                sizes={PORTRAIT_SIZES}
+                className={`h-auto w-full select-none ${finishing.portraitImage}`}
                 draggable={false}
-              />
+              />}
             </div>
 
             {/* Floating glass credential chips */}
@@ -459,26 +463,26 @@ export function Hero() {
               // Stacked layouts sit the chips low, beside the shoulders — the face spans roughly
               // 15–52% of this wrapper, and at the desktop 24% offset the chip lands on his glasses
               // once the portrait narrows. The lg offsets restore the original side-by-side framing.
-              className="absolute -left-3 top-[57%] z-[2] sm:-left-12 lg:top-[24%]"
+              className={`absolute -left-3 top-[57%] z-[2] sm:-left-12 lg:top-[24%] ${finishing.leftChipPosition}`}
               initial={{ opacity: 0, y: shouldReduceMotion ? 0 : 14 }}
               animate={introStarted ? { opacity: 1, y: 0 } : { opacity: 0, y: shouldReduceMotion ? 0 : 14 }}
               transition={{ delay: BEAT.chipOne, duration: 0.5, ease: EASE }}
             >
-              <div className="hero-chip-float flex items-center gap-1.5 sm:gap-2 rounded-full border border-white/12 bg-[#0A0E17]/70 backdrop-glass px-2.5 py-1.5 sm:px-3.5 sm:py-2 shadow-[0_8px_24px_rgba(5,8,18,0.5)]">
+              <div className={`hero-chip-float flex items-center gap-1.5 sm:gap-2 rounded-full border backdrop-glass px-2.5 py-1.5 sm:px-3.5 sm:py-2 ${finishing.credentialChip} ${finishing.leftChip}`}>
                 <IconBrain size={16} strokeWidth={1.8} className="text-[#B78FFF]" />
-                <span className="text-[10.5px] sm:text-xs font-medium text-white/85 whitespace-nowrap">AI/ML Research</span>
+                <span className={`text-[10.5px] sm:text-xs font-medium whitespace-nowrap ${finishing.chipText}`}>AI/ML Research</span>
               </div>
             </m.div>
 
             <m.div
-              className="absolute -right-2 top-[75%] z-[2] sm:-right-8 lg:top-[55%]"
+              className={`absolute -right-2 top-[75%] z-[2] sm:-right-8 lg:top-[55%] ${finishing.rightChipPosition}`}
               initial={{ opacity: 0, y: shouldReduceMotion ? 0 : 14 }}
               animate={introStarted ? { opacity: 1, y: 0 } : { opacity: 0, y: shouldReduceMotion ? 0 : 14 }}
               transition={{ delay: BEAT.chipTwo, duration: 0.5, ease: EASE }}
             >
-              <div className="hero-chip-float-delayed flex items-center gap-1.5 sm:gap-2 rounded-full border border-white/12 bg-[#0A0E17]/70 backdrop-glass px-2.5 py-1.5 sm:px-3.5 sm:py-2 shadow-[0_8px_24px_rgba(5,8,18,0.5)]">
+              <div className={`hero-chip-float-delayed flex items-center gap-1.5 sm:gap-2 rounded-full border backdrop-glass px-2.5 py-1.5 sm:px-3.5 sm:py-2 ${finishing.credentialChip} ${finishing.rightChip}`}>
                 <IconCode size={16} strokeWidth={1.8} className="text-[#7DD3FC]" />
-                <span className="text-[10.5px] sm:text-xs font-medium text-white/85 whitespace-nowrap">Full-Stack Systems</span>
+                <span className={`text-[10.5px] sm:text-xs font-medium whitespace-nowrap ${finishing.chipText}`}>Full-Stack Systems</span>
               </div>
             </m.div>
           </div>
@@ -492,7 +496,7 @@ export function Hero() {
         animate={{ opacity: introStarted ? 1 : 0 }}
         transition={{ delay: BEAT.scrollHint, duration: 0.8, ease: EASE }}
       >
-        <span className="text-[10px] uppercase tracking-[0.3em] text-white/35">Scroll</span>
+        <span className={`text-[11px] uppercase tracking-[0.27em] ${finishing.scrollLabel}`}>Scroll</span>
         <span className="relative block h-10 w-px overflow-hidden">
           <span className="absolute inset-0 bg-gradient-to-b from-white/25 to-transparent" />
           <span className="hero-scroll-dot absolute left-0 top-0 h-2 w-px bg-white/80" />

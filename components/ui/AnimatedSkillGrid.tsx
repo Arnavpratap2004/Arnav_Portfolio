@@ -1,9 +1,10 @@
 "use client";
 
-import React, { memo, useCallback, useEffect, useRef, useState } from "react";
+import React, { memo, useCallback, useEffect, useId, useRef, useState } from "react";
 import Image from "next/image";
 import { m, useMotionValue, useReducedMotion, useSpring } from "framer-motion";
 import { cn } from "@/lib/utils";
+import { viewportObserverAvailable } from "@/lib/viewport-motion";
 
 interface Skill {
   name: string;
@@ -85,16 +86,18 @@ const cardVariants = {
 };
 
 export const AnimatedSkillGrid = memo(function AnimatedSkillGrid({ categories, className }: AnimatedSkillGridProps) {
+  const revealImmediately = Boolean(useReducedMotion()) || !viewportObserverAvailable();
   return (
     <m.div
       layout={false}
       variants={containerVariants}
-      initial="hidden"
-      whileInView="visible"
+      initial={revealImmediately ? "visible" : "hidden"}
+      animate={revealImmediately ? "visible" : undefined}
+      whileInView={revealImmediately ? undefined : "visible"}
       // PERF: Positive bottom margin starts the reveal ~250px before the grid is visible, so the
       // expensive animation-start frame (layer creation + first raster) lands off-screen instead
       // of as a visible hitch (measured 270–600ms) the moment the section scrolls in.
-      viewport={{ once: true, amount: 0.05, margin: "0px 0px 250px 0px" }}
+      viewport={revealImmediately ? undefined : { once: true, amount: 0.05, margin: "0px 0px 250px 0px" }}
       className={cn("grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6", className)}
       style={{ willChange: "opacity" }}
     >
@@ -154,7 +157,7 @@ const CategoryCard = memo(function CategoryCard({ category }: { category: SkillC
       className={cn(
         // will-change lives in the inline style below (for the live tilt springs); the utility
         // class here was a duplicate.
-        "skill-card group relative h-full p-4 sm:p-6 rounded-3xl sm:rounded-[28px] border",
+        "skill-card group relative h-full p-4 sm:p-6 rounded-3xl sm:rounded-[28px] border has-[[data-skill-open=true]]:z-30",
         // PERF: backdrop-blur removed — six blurred cards over the animating WebGL canvas re-filtered
         // the backdrop every frame. A slightly more opaque tint keeps the glass look for free.
         // Border/shadow hover tints come from .skill-card rules keyed off --accent; transform is
@@ -193,7 +196,7 @@ const CategoryCard = memo(function CategoryCard({ category }: { category: SkillC
 
       <div className="accent-hairline absolute inset-x-0 top-0 h-px" />
 
-      <div className="relative z-10 flex items-center gap-3 mb-4 sm:mb-6">
+      <div className="skill-heading relative z-10 flex items-center gap-3 mb-4 sm:mb-6">
         <div
           className={cn(
             "p-2.5 rounded-xl transition-transform duration-300 border",
@@ -210,7 +213,7 @@ const CategoryCard = memo(function CategoryCard({ category }: { category: SkillC
         <div>
           <h3
             className={cn(
-              "text-xl font-medium tracking-wide transition-transform duration-300",
+              "skill-domain-name text-xl font-medium tracking-wide transition-transform duration-300",
               "text-white",
               "group-hover:text-white group-hover:-translate-y-px"
             )}
@@ -233,7 +236,7 @@ const CategoryCard = memo(function CategoryCard({ category }: { category: SkillC
         </div>
       </div>
 
-      <div className="relative z-10 grid grid-cols-3 sm:grid-cols-4 gap-2 sm:gap-3">
+      <div className="skill-tiles relative z-10 grid grid-cols-3 sm:grid-cols-4 gap-2 sm:gap-3">
         {category.skills.map((skill) => (
           <SkillItem key={skill.name} skill={skill} />
         ))}
@@ -247,16 +250,20 @@ const SkillItem = memo(function SkillItem({ skill }: { skill: Skill }) {
   const [showTooltip, setShowTooltip] = useState(false);
   const [ripplePosition, setRipplePosition] = useState({ x: 0, y: 0 });
   const itemRef = useRef<HTMLDivElement>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
+  const openedWithKeyboard = useRef(false);
+  const tooltipId = useId();
   const rippleTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const data = SKILL_DATA[skill.name] || DEFAULT_SKILL_DATA;
 
-  const handleClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+  const handleClick = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
     if (!itemRef.current) return;
     const rect = itemRef.current.getBoundingClientRect();
-    setRipplePosition({
-      x: event.clientX - rect.left,
-      y: event.clientY - rect.top,
-    });
+    openedWithKeyboard.current = event.detail === 0;
+    setRipplePosition(openedWithKeyboard.current
+      ? { x: rect.width / 2, y: rect.height / 2 }
+      : { x: event.clientX - rect.left, y: event.clientY - rect.top }
+    );
     setIsClicked(true);
     setShowTooltip((prev) => !prev);
 
@@ -270,35 +277,98 @@ const SkillItem = memo(function SkillItem({ skill }: { skill: Skill }) {
     };
   }, []);
 
+  // Keep the original centered plate and arrow. Only shift the plate if its viewport
+  // edges would otherwise be clipped. Compute against the actual rendered width
+  // instead of hardcoding a left/right column: the grid changes at each breakpoint.
+  useEffect(() => {
+    if (!showTooltip || !itemRef.current || !tooltipRef.current) return;
+    const item = itemRef.current;
+    const tooltip = tooltipRef.current;
+    const place = () => {
+      const rect = item.getBoundingClientRect();
+      const scale = Math.max(0.75, Math.min(1.25, rect.width / Math.max(item.offsetWidth, 1)));
+      const half = tooltip.offsetWidth * scale / 2;
+      const viewport = window.visualViewport;
+      const left = (viewport?.offsetLeft ?? 0) + 12;
+      const right = (viewport?.offsetLeft ?? 0) + (viewport?.width ?? document.documentElement.clientWidth) - 12;
+      const center = rect.left + rect.width / 2;
+      const desired = right - left < 2 * half
+        ? (left + right) / 2
+        : Math.min(right - half, Math.max(left + half, center));
+      tooltip.style.setProperty("--skill-tooltip-shift", ((desired - center) / scale) + "px");
+    };
+    const closeOutside = (event: PointerEvent) => {
+      if (!item.contains(event.target as Node)) setShowTooltip(false);
+    };
+    place();
+    const frame = requestAnimationFrame(place);
+    // Recheck after the existing scale/hover transition and responsive changes.
+    item.addEventListener("transitionend", place);
+    window.addEventListener("resize", place, { passive: true });
+    window.visualViewport?.addEventListener("resize", place, { passive: true });
+    document.addEventListener("pointerdown", closeOutside);
+    return () => {
+      cancelAnimationFrame(frame);
+      item.removeEventListener("transitionend", place);
+      window.removeEventListener("resize", place);
+      window.visualViewport?.removeEventListener("resize", place);
+      document.removeEventListener("pointerdown", closeOutside);
+    };
+  }, [showTooltip]);
+
   return (
     <div
       ref={itemRef}
+      data-skill-open={showTooltip ? "true" : undefined}
       className={cn(
         // PERF: explicit transition list, not `transition-all`. These items are children of a
         // framer-animated grid; with `all`, every inline transform/opacity write framer makes
         // during the reveal also spins up CSS transition machinery for it (double-animating,
         // and inflating style recalc — traced at 460ms of UpdateLayoutTree for this section).
-        "group/skill relative flex flex-col items-center gap-2 p-2 sm:p-3 rounded-xl cursor-pointer transition-[background-color,box-shadow,transform] duration-300",
+        "skill-entry group/skill relative flex flex-col items-center gap-2 p-2 sm:p-3 rounded-xl cursor-pointer transition-[background-color,box-shadow,transform] duration-300",
         "hover:bg-neutral-800/80",
-        showTooltip && "bg-white/[0.05] shadow-[inset_0_0_20px_rgba(168,85,247,0.15)] ring-1 ring-purple-500/30 scale-105"
+        showTooltip && "z-30 bg-white/[0.05] shadow-[inset_0_0_20px_rgba(168,85,247,0.15)] ring-1 ring-purple-500/30 scale-105"
       )}
       // PERF: no permanent will-change. There are ~26 of these; pinning them (plus their icon
       // wrappers) forced ~52 compositor layers to exist for the life of the page and made the
       // section's first paint pay 312ms of Layerize. The browser promotes on hover just fine.
       style={{ contain: "layout style" }}
-      onMouseLeave={() => {
-        if (showTooltip) setShowTooltip(false);
+      onPointerLeave={(event) => {
+        // Touch's implicit mouse-leave must not dismiss a tapped skill, and keyboard
+        // disclosure remains open while the reader is focused on its native button.
+        if (event.pointerType === "mouse" && !openedWithKeyboard.current) setShowTooltip(false);
       }}
-      onClick={handleClick}
     >
+      {/* The native control overlays precisely the existing hit area, so no icon,
+          typography, hover treatment, layout or ripple geometry is changed. */}
+      <button
+        type="button"
+        aria-label={skill.name}
+        aria-expanded={showTooltip}
+        aria-controls={tooltipId}
+        aria-describedby={showTooltip ? tooltipId : undefined}
+        className="absolute inset-0 z-20 cursor-pointer rounded-xl bg-transparent p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+        onClick={handleClick}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && showTooltip) {
+            event.preventDefault();
+            setShowTooltip(false);
+          }
+        }}
+        onBlur={(event) => {
+          if (!itemRef.current?.contains(event.relatedTarget)) setShowTooltip(false);
+        }}
+      />
       {isClicked && (
         <div
+          aria-hidden="true"
           className="absolute rounded-full bg-white/30 animate-ripple pointer-events-none"
           style={{ left: ripplePosition.x - 50, top: ripplePosition.y - 50, width: 100, height: 100 }}
         />
       )}
 
       <div
+        aria-hidden="true"
         className={cn(
           "relative w-10 h-10 flex items-center justify-center transition-transform duration-300",
           "group-hover/skill:-translate-y-1 group-hover/skill:scale-[1.08]",
@@ -308,7 +378,7 @@ const SkillItem = memo(function SkillItem({ skill }: { skill: Skill }) {
         {typeof skill.icon === "string" ? (
           <Image
             src={skill.icon}
-            alt={skill.name}
+            alt=""
             fill
             loading="lazy"
             sizes="40px"
@@ -343,7 +413,7 @@ const SkillItem = memo(function SkillItem({ skill }: { skill: Skill }) {
       {/* PERF: font-weight is excluded from the transition list on purpose — it is animatable,
           so under `transition-all` each hover ran a 300ms text re-layout on every frame. It now
           snaps while colour/transform/shadow still ease. */}
-      <span className={cn("text-xs text-neutral-400 text-center transition-[color,transform,filter] duration-300 group-hover/skill:text-white group-hover/skill:font-medium group-hover/skill:-translate-y-0.5 group-hover/skill:drop-shadow-md", showTooltip && "text-white font-medium -translate-y-0.5 drop-shadow-md")}>
+      <span aria-hidden="true" className={cn("skill-label text-xs text-neutral-400 text-center transition-[color,transform,filter] duration-300 group-hover/skill:text-white group-hover/skill:font-medium group-hover/skill:-translate-y-0.5 group-hover/skill:drop-shadow-md", showTooltip && "text-white font-medium -translate-y-0.5 drop-shadow-md")}>
         {skill.name}
       </span>
 
@@ -361,6 +431,10 @@ const SkillItem = memo(function SkillItem({ skill }: { skill: Skill }) {
       />
 
       <div
+        id={tooltipId}
+        ref={tooltipRef}
+        aria-hidden={!showTooltip}
+        style={{ marginLeft: "var(--skill-tooltip-shift, 0px)" }}
         className={cn(
           "absolute -top-32 left-1/2 -translate-x-1/2 z-50 transition-[opacity,transform] duration-300 ease-out",
           // Narrower on mobile: at the full 200px the tooltip on an edge column overhangs the
@@ -372,6 +446,9 @@ const SkillItem = memo(function SkillItem({ skill }: { skill: Skill }) {
           // 60fps on the first scroll through. The fill is opaque enough that nothing shows.
           "px-3.5 py-3 sm:px-5 rounded-2xl border border-white/20 shadow-[0_10px_40px_rgba(0,0,0,0.6),0_0_20px_rgba(168,85,247,0.3)]",
           "bg-[#0A1428]/95",
+          // A small transparent bridge keeps the original click-to-reveal plate
+          // readable when moving the pointer from the trigger to its details.
+          "before:absolute before:inset-x-0 before:top-full before:h-6 before:content-['']",
           showTooltip ? "opacity-100 translate-y-0 scale-100" : "opacity-0 translate-y-4 scale-90 pointer-events-none"
         )}
       >
@@ -414,7 +491,8 @@ const SkillItem = memo(function SkillItem({ skill }: { skill: Skill }) {
           </div>
         </div>
 
-        <div className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3.5 h-3.5 rotate-45 border-b border-r border-white/20 bg-[#0A1428]" />
+        <div aria-hidden="true" className="absolute -bottom-1.5 -translate-x-1/2 w-3.5 h-3.5 rotate-45 border-b border-r border-white/20 bg-[#0A1428]"
+          style={{ left: "calc(50% - var(--skill-tooltip-shift, 0px))" }} />
       </div>
     </div>
   );

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Original portfolio · interaction receipts</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#151622;color:#f0eefa;font:15px system-ui}header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 16px;background:#202030}button{font:inherit;color:inherit;background:#34334b;border:1px solid #73738a;border-radius:7px;padding:8px 14px;min-height:44px}pre{padding:0 16px;white-space:pre-wrap;max-height:32vh;overflow:auto}iframe{display:block;margin:6px auto;border:0;background:#06090f}a{color:#c9baff}</style></head>
+<body><header><strong>Original portfolio · interaction receipts</strong><button type="button" id="checks">Run interaction checks</button><a href="/">Open the actual portfolio</a></header>
+<pre role="status" aria-live="polite" id="receipt">Ready. This local test uses only the portfolio’s built-in controls. It never sends mail or opens an external link.</pre>
+<iframe id="portfolio" title="Original portfolio checked in this browser" src="/" width="1280" height="720"></iframe>
+<script>
+'use strict';
+const frame=document.querySelector('iframe'),btn=document.querySelector('#checks'),out=document.querySelector('#receipt');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms)),doc=()=>frame.contentDocument,win=()=>frame.contentWindow;
+async function until(fn,label){let result;const stop=performance.now()+12000;while(performance.now()<stop){if(result=fn())return result;await sleep(60)}throw Error('Timed out: '+label)}
+async function jump(el){if(!el)throw Error('Missing section or card');win().scrollTo({top:Math.max(0,win().scrollY+el.getBoundingClientRect().top),behavior:'instant'});await sleep(160)}
+async function resize(w,h){frame.width=w;frame.height=h;await sleep(180)}
+btn.onclick=async()=>{
+ const rows=[];const put=(state,name,detail='')=>{rows.push([state,name,detail].filter(Boolean).join(' · '));out.textContent=rows.join('\n')};
+ const check=(ok,name,evidence)=>{if(!ok)throw Error(name+': '+evidence);put('PASS',name,evidence)};
+ btn.disabled=true;out.textContent='Opening the actual portfolio…';
+ try{
+  await until(()=>doc()?.querySelector('main h1')&&!doc().querySelector('[aria-label="Loading portfolio"]'),'interactive document');
+  await resize(1280,720);await jump(doc().querySelector('#projects'));await until(()=>doc().querySelector('#projects h2'),'projects');
+  const stage=doc().querySelector('.orbit-viewport');
+  if(!stage)put('SKIP','Desktop orbit','This browser chose the authored touch/reduced-motion project list.');
+  else{
+   const buttons=[...stage.querySelectorAll('.orbit-index button')];
+   check(buttons.length===6,'Six authored orbit selectors',String(buttons.length));
+   for(const index of [0,5,2,0]){
+    const b=buttons[index];b.focus();b.click();await until(()=>b.hasAttribute('aria-current'),'project '+(index+1));await sleep(160);
+    const top=stage.getBoundingClientRect().top,heading=stage.querySelector('h2').getBoundingClientRect().top;
+    check(stage.scrollTop===0&&heading>=top&&heading<top+stage.clientHeight*.35,'Project '+(index+1)+' retains its heading','inner scroll '+stage.scrollTop+'px; heading '+Math.round(heading-top)+'px');
+   }
+   const opener=doc().querySelector('#projects button[aria-haspopup="dialog"]');if(!opener)throw Error('Archive opener not found');
+   opener.focus();opener.click();const dialog=await until(()=>doc().querySelector('#projects dialog[open]'),'archive opening');
+   check(dialog.querySelectorAll('.archive-study').length===6,'All six projects can be read without spinning',String(dialog.querySelectorAll('.archive-study').length));
+   dialog.querySelector('button').click();await until(()=>!dialog.open&&doc().activeElement===opener,'focus returns to the same archive button');put('PASS','Closing details restores keyboard focus');
+  }
+  for(const [w,h] of [[1280,720],[390,844]]){
+   await resize(w,h);const chapter=doc().querySelector('#experience');await jump(chapter);await until(()=>chapter.querySelectorAll('article').length>=3,'timeline articles');
+   const articles=chapter.querySelectorAll('article'),dial=chapter.querySelector('.timeline-year');const firstPeriod=articles[0].textContent.match(/20\d\d/)?.[0];if(!firstPeriod||!dial)throw Error('Missing first year');
+   await jump(articles[articles.length-1]);await sleep(230);await jump(chapter);
+   await until(()=>dial.textContent.trim()===firstPeriod,'first year after reverse scroll');
+   check(dial.textContent.trim()===firstPeriod,w+'px timeline returns to first card year',firstPeriod);
+  }
+  for(const [w,h] of [[390,844],[320,740]]){
+   await resize(w,h);const chapter=doc().querySelector('#contact');await jump(chapter);const link=await until(()=>chapter.querySelector('a[href^="mailto:"]'),'email address');
+   const segments=[...link.querySelectorAll('span')].map(x=>x.getBoundingClientRect());const clean=link.textContent.trim();check(segments.length===2&&link.href==='mailto:'+clean&&segments.every(r=>r.width>0&&r.left>=0&&r.right<=doc().documentElement.clientWidth+1),w+'px email preserves complete address and domain',segments.length===2?(Math.abs(segments[0].top-segments[1].top)<2?'one complete line':'clean break before @ domain'):'segments missing');
+  }
+  put('COMPLETE','All applicable interaction checks passed');
+ }catch(err){put('FAIL','Interaction check',err.message)}finally{btn.disabled=false}
+};
+</script></body></html>

@@ -103,12 +103,16 @@ export function PortfolioLoader() {
   };
 
   useEffect(() => {
+    if (!isVisible) return;
     restoredBodyRef.current = false;
     const body = document.body;
+    body.dataset.portfolioHydrated = "true";
     const previousOverflow = body.style.overflow;
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let reducedMotion = motionPreference.matches;
     let currentProgress = 0;
     let cancelled = false;
+    let outroStarted = false;
 
     queueMicrotask(() => {
       if (!cancelled) setPrefersReducedMotion(reducedMotion);
@@ -124,12 +128,21 @@ export function PortfolioLoader() {
     };
 
     const queueTimer = (callback: () => void, delay: number) => {
-      const timer = setTimeout(callback, delay);
+      const timer = setTimeout(() => {
+        timersRef.current = timersRef.current.filter(pending => pending !== timer);
+        if (!cancelled) callback();
+      }, delay);
       timersRef.current.push(timer);
       return timer;
     };
+    const clearQueuedTimers = () => {
+      timersRef.current.forEach(clearTimeout);
+      timersRef.current = [];
+    };
 
     const triggerOutroAnimation = () => {
+      if (cancelled || outroStarted) return;
+      outroStarted = true;
       updateProgressDisplay(100);
       setPhase("impact");
       phaseRef.current = "impact";
@@ -186,7 +199,7 @@ export function PortfolioLoader() {
     queueTimer(markAssetsReady, MAX_WAIT_MS);
 
     const simulateLoad = () => {
-      if (cancelled) return;
+      if (cancelled || outroStarted) return;
 
       const elapsed = performance.now() - startedAt;
       const held = currentProgress >= SOFT_CAP && (!assetsReady || elapsed < MIN_VISIBLE_MS);
@@ -212,30 +225,61 @@ export function PortfolioLoader() {
     // single point of failure:
     //   1. Anyone signalling intro-ready (including useIntroGate's own failsafe) unmasks.
     //   2. A hard backstop that fires regardless of what else went wrong.
-    const unsubscribe = subscribeIntro(restoreBody);
+    // If the preference changes *during* loading, do not continue to shatter
+    // a screen the visitor has explicitly asked to keep still. A late intro
+    // failsafe also uses this bounded fade instead of leaving an invisible
+    // body covered by an old loader canvas.
+    const safeFade = () => {
+      if (cancelled) return;
+      clearQueuedTimers();
+      reducedMotion = true; // latch for the remainder of this one-time intro
+      setPrefersReducedMotion(true);
+      outroStarted = true;
+      updateProgressDisplay(100);
+      restoreBody();
+      setPhase("shatter");
+      phaseRef.current = "shatter";
+      markIntroReady();
+      queueTimer(() => setIsVisible(false), REDUCED_FADE_DURATION_MS);
+    };
+    const handleMotionPreference = () => {
+      if (motionPreference.matches && !reducedMotion) safeFade();
+    };
+    if (motionPreference.addEventListener) motionPreference.addEventListener("change", handleMotionPreference);
+    else motionPreference.addListener?.(handleMotionPreference);
+    const unsubscribe = subscribeIntro(() => {
+      restoreBody();
+      if (!outroStarted) safeFade();
+    });
     queueTimer(() => {
       restoreBody();
+      markIntroReady();
       setIsVisible(false);
     }, 9000);
 
     return () => {
       cancelled = true;
       unsubscribe();
-      timersRef.current.forEach(clearTimeout);
-      timersRef.current = [];
+      if (motionPreference.removeEventListener) motionPreference.removeEventListener("change", handleMotionPreference);
+      else motionPreference.removeListener?.(handleMotionPreference);
+      clearQueuedTimers();
       restoreBody();
     };
-  }, []);
+  }, [isVisible]);
 
   useEffect(() => {
+    if (!isVisible) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const ctx = canvas.getContext("2d", { alpha: true });
-    if (!ctx) return;
+    let context: CanvasRenderingContext2D | null;
+    try { context = canvas.getContext("2d", { alpha: true }); }
+    catch { return; } // the existing CSS loader still has a complete safe handoff
+    if (!context) return;
+    const ctx = context;
 
     const TAU = Math.PI * 2;
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reducedMotion = prefersReducedMotion || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let rafId: number | null = null;
     let mounted = true;
     let width = 0;
@@ -390,10 +434,15 @@ export function PortfolioLoader() {
     };
 
     const resize = () => {
+      if (!mounted || document.hidden) return;
       const isMobile = window.innerWidth < 768;
-      dpr = isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.25);
-      width = window.innerWidth;
-      height = window.innerHeight;
+      const nextDpr = isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.25);
+      const nextWidth = window.innerWidth;
+      const nextHeight = window.innerHeight;
+      if (width === nextWidth && height === nextHeight && dpr === nextDpr) return;
+      dpr = nextDpr;
+      width = nextWidth;
+      height = nextHeight;
       canvas.width = Math.max(1, Math.floor(width * dpr));
       canvas.height = Math.max(1, Math.floor(height * dpr));
       canvas.style.width = `${width}px`;
@@ -401,6 +450,7 @@ export function PortfolioLoader() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       build();
       buildGradients();
+      if (reducedMotion) drawStaticReduced();
     };
 
     // PERF: gradients are built once per resize and re-used with globalAlpha to vary their
@@ -654,7 +704,8 @@ export function PortfolioLoader() {
     let lastCrackFrame = 0;
 
     const animate = (timeMs: number) => {
-      if (!mounted) return;
+      rafId = null;
+      if (!mounted || document.hidden || reducedMotion) return;
       const impactAt = impactAtRef.current;
       const since = impactAt ? timeMs - impactAt : -1;
 
@@ -706,36 +757,50 @@ export function PortfolioLoader() {
     window.addEventListener("resize", resize, { passive: true });
 
     let idleId: number | undefined;
-    if (reducedMotion) {
-      // No RAF loop to wait for — the canvas is shown via prefersReducedMotion at render.
-      drawStaticReduced();
-    } else {
-      // Don't fight hydration for the main thread. requestIdleCallback fires as soon as the
-      // thread is actually free, which is exactly when this canvas can hold 60fps; until then
-      // the composited core/halo animations carry the loader. The timeout is the backstop for
-      // a thread that never goes idle.
-      const startCanvas = () => {
-        if (!mounted) return;
-        setCanvasReady(true);
-        rafId = requestAnimationFrame(animate);
-      };
+    const stopCanvas = () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      rafId = null;
+      if (idleId !== undefined && typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(idleId);
+      idleId = undefined;
+    };
+    const startCanvas = () => {
+      idleId = undefined;
+      if (!mounted || document.hidden || reducedMotion) return;
+      const impact = impactAtRef.current;
+      if (impact && performance.now() - impact >= SHATTER_AT_MS + SHATTER_MS) return;
+      // CSS core/halo remain the fallback until the scheduled canvas can draw.
+      setCanvasReady(true);
+      if (rafId === null) rafId = requestAnimationFrame(animate);
+    };
+    const onVisibility = () => {
+      if (document.hidden) { stopCanvas(); return; }
+      resize();
+      if (!reducedMotion) startCanvas();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
 
+    if (!reducedMotion && !document.hidden) {
+      // Don't fight hydration for the main thread. The deadline is a bounded
+      // fallback, not a permanent idle callback after the loader has left.
       if (typeof window.requestIdleCallback === "function") {
         idleId = window.requestIdleCallback(startCanvas, { timeout: 700 });
       } else {
-        rafId = requestAnimationFrame(startCanvas);
+        rafId = requestAnimationFrame(() => { rafId = null; startCanvas(); });
       }
     }
 
     return () => {
       mounted = false;
       window.removeEventListener("resize", resize);
-      if (rafId !== null) cancelAnimationFrame(rafId);
-      if (idleId !== undefined && typeof window.cancelIdleCallback === "function") {
-        window.cancelIdleCallback(idleId);
-      }
+      document.removeEventListener("visibilitychange", onVisibility);
+      stopCanvas();
+      // The component remains mounted after returning null; free the detached
+      // canvas backing store rather than keeping an intro-sized image alive
+      // for the rest of the browsing session.
+      canvas.width = 1;
+      canvas.height = 1;
     };
-  }, []);
+  }, [isVisible, prefersReducedMotion]);
 
 
   if (!isVisible) return null;

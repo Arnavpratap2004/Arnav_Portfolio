@@ -6,8 +6,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 const EMAIL = "arnavpratap2003@gmail.com";
 const textPrimary = "#dce8f2";
-const textMuted = "#7a90a8";
-const cyan = "#48b8d8";
+const textMuted = "#a8bfd5";
+const cyan = "#7dd3e8";
 const frost = "#7dd3e8";
 const green = "#22d3a0";
 
@@ -23,6 +23,8 @@ const itemVariants = {
 export function ContactInfoPanel({ isInView }: ContactInfoPanelProps) {
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
+  const manualAddress = useRef<HTMLInputElement | null>(null);
+  const copyButton = useRef<HTMLButtonElement | null>(null);
   const copyResetRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -30,6 +32,13 @@ export function ContactInfoPanel({ isInView }: ContactInfoPanelProps) {
       if (copyResetRef.current) clearTimeout(copyResetRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (copyFailed && manualAddress.current) {
+      manualAddress.current.focus({ preventScroll: true });
+      manualAddress.current.select();
+    }
+  }, [copyFailed]);
 
   const copyEmail = async () => {
     let didCopy = false;
@@ -58,16 +67,16 @@ export function ContactInfoPanel({ isInView }: ContactInfoPanelProps) {
         didCopy = false;
       }
       helper.remove();
+      if (didCopy) copyButton.current?.focus({ preventScroll: true });
     }
 
     setCopied(didCopy);
     setCopyFailed(!didCopy);
 
     if (copyResetRef.current) clearTimeout(copyResetRef.current);
-    copyResetRef.current = setTimeout(() => {
-      setCopied(false);
-      setCopyFailed(false);
-    }, 2000);
+    // Keep a failed clipboard action recoverable; never remove a selected address
+    // while a visitor is opening their device’s Copy menu.
+    if (didCopy) copyResetRef.current = setTimeout(() => setCopied(false), 2000);
   };
 
   return (
@@ -80,18 +89,18 @@ export function ContactInfoPanel({ isInView }: ContactInfoPanelProps) {
       transition={{ duration: 0.75, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
       className="glass-card info-card"
       style={{
-        background: "rgba(8,18,45,0.55)",
+        background: "var(--contact-glass, rgba(8,18,45,.87))",
         // PERF: blur(16px) reads the same as 28px over the video while shrinking the filter kernel.
         backdropFilter: "blur(16px) saturate(160%)",
         WebkitBackdropFilter: "blur(16px) saturate(160%)",
-        border: "1px solid rgba(96,165,230,0.20)",
+        border: "1px solid var(--contact-edge, rgba(151,198,239,.27))",
         borderRadius: 24,
-        boxShadow: "0 4px 48px rgba(0,0,0,0.50), inset 0 1px 0 rgba(255,255,255,0.07), 0 0 80px rgba(8,40,100,0.20)",
+        boxShadow: "var(--contact-shadow, 0 16px 48px rgba(1,5,17,.42))",
         padding: 22,
         display: "flex",
         flexDirection: "column",
         gap: 14,
-        animation: "card-float 7s ease-in-out infinite",
+        animation: isInView ? "card-float 7s ease-in-out 1.15s infinite" : "none",
         willChange: "transform",
       }}
     >
@@ -128,18 +137,26 @@ export function ContactInfoPanel({ isInView }: ContactInfoPanelProps) {
           ))}
         </m.div>
 
-        <m.div variants={itemVariants} className="glass-inner flex items-center gap-3 px-3.5 py-3" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(96,165,230,0.12)", borderRadius: 14 }}>
-          <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-[10px]" style={{ background: "rgba(72,184,216,0.12)", color: cyan }}>
-            <Mail size={18} />
+        <m.div variants={itemVariants} className="contact-email-row glass-inner flex items-center gap-2 px-2.5 py-3 sm:gap-3 sm:px-3.5" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(96,165,230,0.12)", borderRadius: 14 }}>
+          <div className="contact-email-icon flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-[10px]" style={{ background: "rgba(72,184,216,0.12)", color: cyan }}>
+            <Mail size={18} aria-hidden="true" />
           </div>
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.10em]" style={{ color: textMuted }}>EMAIL</span>
-            <a href={"mailto:" + EMAIL} className="truncate text-[0.74rem] sm:text-[0.8rem] font-medium" style={{ color: "#c0d0e0" }}>{EMAIL}</a>
+          <div className="relative flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className={`text-[10px] font-semibold uppercase tracking-[0.10em] ${copyFailed ? "" : "max-sm:pointer-events-none max-sm:absolute max-sm:left-0 max-sm:top-[4px]"}`} style={{ color: textMuted }}>EMAIL</span>
+            {copyFailed ? (
+              <input ref={manualAddress} aria-label="Email address to copy manually" readOnly value={EMAIL}
+                onFocus={event => event.currentTarget.select()}
+                className="contact-editable w-full min-w-0 rounded bg-transparent text-[16px] sm:text-[0.8rem] font-medium text-[#dce8f2] outline-offset-2" />
+            ) : (
+              <a href={"mailto:" + EMAIL} className="block min-h-11 pt-[16px] pb-1 sm:min-h-6 sm:p-0 text-[0.75rem] sm:text-[0.8rem] font-medium leading-snug rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200/70" style={{ color: "#c0d0e0" }}><span className="whitespace-nowrap">{EMAIL.split("@")[0]}</span><wbr /><span className="whitespace-nowrap">{"@" + EMAIL.split("@")[1]}</span></a>
+            )}
           </div>
           <button
             type="button"
-            onClick={copyEmail}
-            className="min-h-11 sm:min-h-0 whitespace-nowrap rounded-lg px-3 sm:px-[14px] py-[6px] text-[0.78rem] font-semibold transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+            ref={copyButton}
+            aria-label={copyFailed ? "Select email address for manual copying" : "Copy email address"}
+            onClick={copyFailed ? () => { manualAddress.current?.focus({ preventScroll: true }); manualAddress.current?.select(); } : copyEmail}
+            className="contact-copy-action min-h-11 sm:min-h-0 whitespace-nowrap rounded-lg px-3 sm:px-[14px] py-[6px] text-[0.78rem] font-semibold transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
             style={{
               color: copied ? green : copyFailed ? "#ff8da1" : cyan,
               background: copied ? "rgba(34,211,160,0.10)" : copyFailed ? "rgba(255,77,109,0.10)" : "rgba(72,184,216,0.10)",
@@ -147,7 +164,7 @@ export function ContactInfoPanel({ isInView }: ContactInfoPanelProps) {
             }}
             aria-live="polite"
           >
-            {copied ? "Copied!" : copyFailed ? "Try again" : "Copy"}
+            {copied ? "Copied!" : copyFailed ? "Select" : "Copy"}
           </button>
         </m.div>
 
@@ -161,7 +178,7 @@ export function ContactInfoPanel({ isInView }: ContactInfoPanelProps) {
           <a
             href="/Arnav_Resume.pdf"
             download
-            className="ml-auto flex min-h-11 sm:min-h-0 items-center gap-[7px] rounded-[10px] px-3.5 py-2 text-[0.8rem] font-semibold no-underline transition-transform duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+            className="contact-download-action ml-auto flex min-h-11 sm:min-h-0 items-center gap-[7px] rounded-[10px] px-3.5 py-2 text-[0.8rem] font-semibold no-underline transition-transform duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
             style={{ color: textPrimary, background: "rgba(255,255,255,0.06)", border: "1px solid rgba(96,165,230,0.22)" }}
           >
             <Download size={15} />
@@ -186,7 +203,7 @@ function SocialButton({ href, label, children }: SocialButtonProps) {
       target="_blank"
       rel="noopener noreferrer"
       aria-label={label}
-      className="flex h-11 w-11 sm:h-9 sm:w-9 items-center justify-center rounded-[10px] no-underline transition-[transform,background-color,border-color,color] duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+      className="contact-social-action flex h-11 w-11 sm:h-9 sm:w-9 items-center justify-center rounded-[10px] no-underline transition-[transform,background-color,border-color,color] duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
       style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(96,165,230,0.18)", color: textMuted }}
       onMouseEnter={(event) => {
         event.currentTarget.style.background = "rgba(72,184,216,0.12)";

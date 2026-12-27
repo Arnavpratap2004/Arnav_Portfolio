@@ -1,6 +1,7 @@
 "use client";
-import React, { useRef, useState, useEffect, useMemo } from "react";
+import React, { useRef, useState, useEffect, useMemo, useId } from "react";
 import { m, useMotionValue, useMotionValueEvent, useScroll, useTransform, type MotionValue } from "framer-motion";
+import { limitedConnection } from "@/lib/chapter-admission.mjs";
 import { ParticleNebula } from "@/components/ui/ParticleNebula";
 import { NarrativeProjectCard } from "@/components/ui/NarrativeProjectCard";
 import { VortexPanel } from "@/components/ui/VortexPanel";
@@ -14,6 +15,7 @@ type Project = {
     highlight: string;
     badge?: string;
     projectLink: string;
+    sourceUnverified?: boolean;
 };
 
 /**
@@ -112,8 +114,8 @@ const DESKTOP_VORTEX: VortexConfig = {
 // wider radius they screenshotted as half-titles with cropped chips, which reads as a layout bug
 // rather than as depth). Depth and climb carry the effect instead of lateral swing.
 const MOBILE_VORTEX: VortexConfig = {
-    driftX: 92, xRadius: 105, zRadius: 175, riseVh: 1.4, turns: 1, yOffset: 43,
-    perspective: 900, spin: 0.8, roll: 2, cardScale: 1, thickness: 10,
+    driftX: 88, xRadius: 82, zRadius: 150, riseVh: 1.06, turns: 1, yOffset: 12,
+    perspective: 920, spin: 0.8, roll: 3, cardScale: 1, thickness: 12,
 };
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -146,6 +148,74 @@ const FADE_IN_HI = 0.97;
 const FADE_OUT_LO = 0.03;
 const FADE_OUT_HI = 0.20;
 
+// Share the original cycle/depth formula between the animation and its interaction
+// policy. Only the single nearest front card belongs in the Tab order. Back-facing
+// and out-of-view cards are inert instead of becoming overlapping phantom links.
+export function projectOrbitPhase(progress: number, index: number, total: number) {
+    const spread = MIN_SPREAD + (1 - MIN_SPREAD) * clamp01(progress / SPINUP_END);
+    const raw = 0.5 + (index / total) * spread - progress;
+    return ((raw % 1) + 1) % 1;
+}
+
+// The same evenly spaced physical slabs follow native vertical scroll.
+// Let compact cards travel along an open helix, not recycle around its seam.
+// At project 1 there is no phantom project 6 above the heading, and at the
+// last project another copy of project 1 does not appear to invite a wrap.
+// The existing fade bands naturally hide phases outside the visible pass.
+export function compactOrbitPhase(progress: number, index: number, total: number) {
+    return 0.5 + index / Math.max(1, total) - progress;
+}
+
+const COMPACT_START_REST = 0.065;
+const COMPACT_END_REST = 0.09;
+// Use the actual sticky-stage height (svh), rather than the browser's
+// changing address-bar viewport, for the finite scroll corridor.
+export function compactCorridorFraction(top: number, hostHeight: number, stageHeight: number) {
+    const travel = hostHeight - stageHeight;
+    return travel > 0 ? clamp01(-top / travel) : 0;
+}
+
+export function compactScrollProgress(scroll: number, total: number) {
+    const last = Math.max(0, total - 1) / Math.max(1, total);
+    return last * clamp01((scroll - COMPACT_START_REST) / (1 - COMPACT_START_REST - COMPACT_END_REST));
+}
+
+export function projectOrbitAccess(progress: number, total: number, turns: number, compact = false) {
+    let frontMask = 0;
+    let primary = -1;
+    let closest = -Infinity;
+    const depthOrder: { index: number; depth: number }[] = [];
+    for (let i = 0; i < total; i++) {
+        const phase = compact ? compactOrbitPhase(progress, i, total) : projectOrbitPhase(progress, i, total);
+        const depth = Math.sin(phaseFor(turns) - phase * turns * TWO_PI);
+        const opacity = (1 - smoothstep(FADE_IN_LO, FADE_IN_HI, phase))
+            * smoothstep(FADE_OUT_LO, FADE_OUT_HI, phase);
+        depthOrder.push({ index: i, depth });
+        if (depth > 0.35 && opacity >= 0.015) {
+            frontMask |= 1 << i;
+            if (depth > closest + 1e-9) {
+                primary = i;
+                closest = depth;
+            }
+        }
+    }
+    // Paint each complete glass slab in physical-depth order; two separate slabs can no
+    // longer literally slice through a foreground word. Keep authored 3D faces inside
+    // each slab. Change stacking values only when two depths genuinely cross.
+    depthOrder.sort((a, b) => Math.round((a.depth - b.depth) * 1e7) || b.index - a.index);
+    const layers: number[] = [];
+    depthOrder.forEach(({ index }, rank) => { layers[index] = rank + 1; });
+    return { frontMask, primary, layers, stackKey: depthOrder.map(v => v.index).join(":") };
+}
+
+
+// Invert the authored spin-up curve so a direct selection lands squarely on the
+// same card that ordinary scrolling reveals (rather than guessing an offset).
+export function projectFocusProgress(index: number, total: number) {
+    const base = Math.max(0, Math.min(total - 1, index)) / Math.max(1, total);
+    return base < SPINUP_END ? base * MIN_SPREAD / (1 - base * (1 - MIN_SPREAD) / SPINUP_END) : base;
+}
+
 function useMediaQuery(query: string) {
     const [matches, setMatches] = useState(
         () => typeof window !== "undefined" && window.matchMedia(query).matches
@@ -163,6 +233,22 @@ function useMediaQuery(query: string) {
     return matches;
 }
 
+type GalleryConnection = EventTarget & { saveData?: boolean; effectiveType?: string };
+const galleryConnection = () => typeof navigator !== "undefined"
+    ? (navigator as Navigator & { connection?: GalleryConnection }).connection : undefined;
+
+function useLimitedGalleryConnection() {
+    const [limited, setLimited] = useState(() => limitedConnection(galleryConnection()));
+    useEffect(() => {
+        const info = galleryConnection();
+        const update = () => setLimited(limitedConnection(galleryConnection()));
+        update();
+        info?.addEventListener?.("change", update);
+        return () => info?.removeEventListener?.("change", update);
+    }, []);
+    return limited;
+}
+
 type VortexCardProps = {
     project: Project;
     index: number;
@@ -170,13 +256,22 @@ type VortexCardProps = {
     progress: MotionValue<number>;
     config: VortexConfig;
     viewportH: number;
+    front: boolean;
+    foreground: boolean;
+    stackLayer?: number;
+    compact?: boolean;
 };
 
 export const VortexCard = React.memo(function VortexCard({
-    project, index, total, progress, config, viewportH,
+    project, index, total, progress, config, viewportH, front, foreground, stackLayer = 1, compact = false,
 }: VortexCardProps) {
     const { driftX, xRadius, zRadius, riseVh, turns, spin, roll, cardScale, yOffset, thickness } = config;
     const rise = viewportH * riseVh;
+    // At a short but still animated phone height, leave breathing room under
+    // the temporary reverse-scroll navigation bar. Normal portrait and desktop
+    // geometry are unchanged. This offset is fixed for the measured viewport,
+    // not an extra animation or a scroll-dependent layout adjustment.
+    const compactClearance = compact ? Math.min(18, Math.max(0, (580 - viewportH) * .2)) : 0;
 
     // Cycle coordinate. Everything below is a pure function of it, so the whole card is driven by
     // motion values with no React re-render per frame.
@@ -184,9 +279,7 @@ export const VortexCard = React.memo(function VortexCard({
         // Spacing ramps from MIN_SPREAD to fully even. The 0.5 base puts card 0 exactly at the
         // near point at s = 0, so the section opens on the first project as a centred hero with
         // every other card below it rather than mid-cycle with two cards over the heading.
-        const spread = MIN_SPREAD + (1 - MIN_SPREAD) * clamp01(s / SPINUP_END);
-        const raw = 0.5 + (index / total) * spread - s;
-        return ((raw % 1) + 1) % 1;
+        return compact ? compactOrbitPhase(s, index, total) : projectOrbitPhase(s, index, total);
     });
 
     // Angle around the upright axis. p decreases as you scroll, so theta unwinds steadily and
@@ -200,7 +293,7 @@ export const VortexCard = React.memo(function VortexCard({
     const theta = useTransform(p, (v: number) => phaseFor(turns) - v * turns * TWO_PI);
 
     // The climb. p = 1 sits below the viewport, p = 0 above it, so a card crosses the full height.
-    const y = useTransform(p, (v: number) => (v - 0.5) * rise + yOffset);
+    const y = useTransform(p, (v: number) => (v - 0.5) * rise + yOffset + compactClearance);
 
     // The axis is SLANTED, not upright: it drifts right-to-left as the card climbs, so the column
     // runs bottom-right to top-left and cards spiral around that diagonal. An upright axis put the
@@ -246,7 +339,7 @@ export const VortexCard = React.memo(function VortexCard({
     const pointerEvents = useTransform(z, (v: number) => (v > zRadius * 0.35 ? "auto" : "none"));
 
     return (
-        <div className="absolute inset-0 flex items-center justify-center" style={{ transformStyle: "preserve-3d" }}>
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none" style={{ perspective: `${config.perspective}px`, zIndex: stackLayer }}>
             {/* Widths are sized so the card is still inside the viewport at the NEAR point of
                 the orbit, where perspective scales it up. That factor is set by zRadius against
                 perspective, so it moves whenever depth separation is retuned: raising zRadius to
@@ -255,9 +348,12 @@ export const VortexCard = React.memo(function VortexCard({
                 bleed off the edges; the hero is not. */}
             <m.div
                 layout={false}
-                className="w-[68vw] max-w-[260px] md:w-[420px] md:max-w-none"
+                inert={!front}
+                aria-hidden={!front}
+                data-vortex-index={index}
+                className={compact ? "orbit-card-compact" : "w-[68vw] max-w-[260px] md:w-[420px] md:max-w-none"}
                 style={{
-                    x, y, z, rotateY, rotateZ, opacity, visibility, pointerEvents,
+                    x, y, z, rotateY, rotateZ, opacity, visibility, pointerEvents: compact && !foreground ? "none" : pointerEvents,
                     scale: cardScale,
                     // Without preserve-3d here the slab's side faces are composited into this
                     // element's own plane and the card renders as a flat image with no edge.
@@ -268,7 +364,7 @@ export const VortexCard = React.memo(function VortexCard({
                     willChange: "transform, opacity",
                 }}
             >
-                <VortexPanel {...project} priority={index === 0} thickness={thickness} />
+                <VortexPanel {...project} position={index + 1} total={total} priority={index === 0} thickness={thickness} foreground={foreground} compact={compact} />
             </m.div>
         </div>
     );
@@ -280,28 +376,29 @@ const projects: Project[] = [
         description:
             "Research project at IIT Patna addressing the challenge of detecting hate speech in evolving online discourse. Proposed a novel Context-Aware Dynamic Rationale Generation (CAD-RAG) framework combining retrieval-augmented generation with socio-temporal context. Built a dynamic knowledge base integrating evolving slur lexicons and incident reports, with a multi-query retrieval mechanism for detecting emerging 'zero-day' hate speech patterns.",
         imageSrc: "/cad-rag-framework.webp",
-        imageAlt: "CAD-RAG Framework — IIT Patna Research",
+        imageAlt: "Illustration of a neural network and rationale-generation console",
         techStack: ["Python", "NLP", "RAG", "PyTorch", "Research"],
         highlight: "IIT Research",
         badge: "IIT Patna • IEEE Paper",
-        projectLink: "https://github.com/Arnavpratap2004/HateSpeech_using_CAD-RAG",
+        projectLink: "https://github.com/Arnavpratap2004/DyHate-RAG",
     },
     {
         title: "Real-time Auction Platform",
         description:
             "Built and deployed a production-grade real-time auction platform for a college club event. Engineered WebSocket-based live bidding with instant notifications, handling 200+ concurrent users with zero downtime. Features include real-time bid updates, countdown timers, user authentication, bid history tracking, and admin dashboard for item management.",
         imageSrc: "/auction-platform.webp",
-        imageAlt: "Real-time Auction Platform",
+        imageAlt: "Illustration of students using a live-bidding display at a campus auction",
         techStack: ["React", "WebSocket", "Node.js", "MongoDB", "Express"],
         highlight: "200+ Concurrent Users",
         projectLink: "https://github.com/Arnavpratap2004/Auction-Platform",
+        sourceUnverified: true,
     },
     {
         title: "Mess Feedback System",
         description:
             "Designed and built a comprehensive feedback platform for hostel dining services, now used by 500+ students daily. Implemented dynamic reporting with real-time analytics dashboards showing meal-wise satisfaction trends, complaint categorization, and targeted insights that helped improve dining quality scores by 30%.",
         imageSrc: "/mess-feedback.webp",
-        imageAlt: "Mess Feedback System",
+        imageAlt: "Illustration of a dining-hall feedback kiosk with meal-rating choices",
         techStack: ["HTML", "CSS", "JavaScript", "Analytics"],
         highlight: "500+ Daily Users",
         projectLink: "https://github.com/Arnavpratap2004/Mess_Feedback_System",
@@ -311,7 +408,7 @@ const projects: Project[] = [
         description:
             "Engineered an AI-driven document intelligence pipeline using AWS cloud services. Automated text extraction via Textract, intelligent document categorization with Comprehend, and semantic indexing through Lambda functions — achieving 95% classification accuracy. Enables lightning-fast retrieval of study materials across thousands of uploaded documents.",
         imageSrc: "/smart-study-organizer.webp",
-        imageAlt: "Smart Study Material Organizer",
+        imageAlt: "Concept illustration of a study calendar next to organized document folders",
         techStack: ["AWS", "Textract", "Comprehend", "Lambda", "Python"],
         highlight: "95% Accuracy",
         badge: "AWS AI Pipeline",
@@ -322,7 +419,7 @@ const projects: Project[] = [
         description:
             "Full-stack inventory management system with a premium 'Dark Industrial Precision' UI. Features real-time stock tracking, automated transaction logging, role-based access control, comprehensive reporting dashboards, and audit trail functionality. Built with a data-dense dark aesthetic optimized for warehouse operations.",
         imageSrc: "/stocksense.webp",
-        imageAlt: "StockSense Inventory Management System",
+        imageAlt: "Inventory dashboard artwork with stock-status table, trend and category charts",
         techStack: ["Next.js", "Tailwind CSS", "PostgreSQL", "Prisma"],
         highlight: "Full-Stack App",
         projectLink: "https://github.com/Arnavpratap2004/StockSense",
@@ -332,7 +429,7 @@ const projects: Project[] = [
         description:
             "Modern e-commerce platform for home decor and furnishings with complete shopping experience. Implemented user authentication with role-based access, shopping cart management, product search and filtering, order processing, and responsive mobile-first design. Comprehensive E2E test suite covering all critical user journeys.",
         imageSrc: "/homelia.webp",
-        imageAlt: "Homelia E-Commerce Platform",
+        imageAlt: "Furniture catalogue artwork showing product cards and add-to-cart controls",
         techStack: ["React", "Prisma", "Node.js", "Tailwind CSS"],
         highlight: "Full E2E Tested",
         projectLink: "https://github.com/Arnavpratap2004/Homelia",
@@ -342,15 +439,56 @@ const projects: Project[] = [
 export function Projects() {
     const containerRef = useRef<HTMLDivElement>(null);
     const isMobileLayout = useMediaQuery("(max-width: 767px)");
-    // Touch devices get the readable stacked archive instead of a pinned 3D stage. A phone has no
-    // hover state for the extra project details, and the 400vh vortex turns six useful cards into
-    // a long gesture-only sequence. Desktop keeps the cinematic orbit; mobile gets the complete
-    // project information, larger tap targets, and a much shorter scroll path.
+    const coarsePointer = useMediaQuery("(hover: none) and (pointer: coarse)");
+    // Phone and touch layouts use the same physical slabs with a finite,
+    // native sticky-scroll corridor, never an independent touch carousel.
+    const compact = isMobileLayout || coarsePointer;
+    const shortViewport = useMediaQuery("(max-height: 500px)");
+    const veryShortDesktopViewport = useMediaQuery("(max-height: 420px)");
     const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+    const saveDataLayout = useLimitedGalleryConnection();
+    const stageRef = useRef<HTMLDivElement>(null);
+    const [archiveVisible, setArchiveVisible] = useState(false);
+    const [archiveFallback, setArchiveFallback] = useState(false);
+    const browseRef = useRef<HTMLButtonElement>(null);
+    const archiveHeadingRef = useRef<HTMLHeadingElement>(null);
+    const dialogRef = useRef<HTMLDialogElement>(null);
+    const dialogId = useId();
+    const dialogTitleId = useId();
+    const naturalList = prefersReducedMotion || saveDataLayout || (compact ? shortViewport : veryShortDesktopViewport);
+    // If the viewport changes while the modal is open, hold the underlying gallery
+    // until dismissal so native focus isolation and recovery stay intact.
+    const listLayout = (naturalList || archiveFallback) && !archiveVisible;
+
+    const openArchive = () => {
+        const dialog = dialogRef.current;
+        if (!dialog || dialog.open) return;
+        if (typeof dialog.showModal === "function") {
+            dialog.showModal();
+            setArchiveVisible(true);
+        } else {
+            setArchiveFallback(true);
+            requestAnimationFrame(() => archiveHeadingRef.current?.focus());
+        }
+    };
+
+    const restoreGalleryFocus = (preventScroll = true) => {
+        // The layout may have switched (e.g. tablet rotation) while the modal was
+        // open. Restore to the equivalent heading when there is no orbit opener.
+        requestAnimationFrame(() => {
+            (browseRef.current || archiveHeadingRef.current)?.focus({ preventScroll });
+        });
+    };
+
+    const closeArchive = () => {
+        setArchiveVisible(false);
+        restoreGalleryFocus();
+    };
+
 
     const config = useMemo(
-        () => (isMobileLayout ? MOBILE_VORTEX : DESKTOP_VORTEX),
-        [isMobileLayout]
+        () => (compact ? MOBILE_VORTEX : DESKTOP_VORTEX),
+        [compact]
     );
 
     // The climb is expressed in viewport heights, so it needs a real pixel height to resolve
@@ -359,7 +497,7 @@ export function Projects() {
     const [viewportH, setViewportH] = useState(900);
     useEffect(() => {
         let timeout: ReturnType<typeof setTimeout>;
-        const measure = () => setViewportH(window.innerHeight);
+        const measure = () => setViewportH(compact ? stageRef.current?.clientHeight || window.innerHeight : window.innerHeight);
         const onResize = () => {
             clearTimeout(timeout);
             timeout = setTimeout(measure, 150);
@@ -370,7 +508,7 @@ export function Projects() {
             window.removeEventListener("resize", onResize);
             clearTimeout(timeout);
         };
-    }, []);
+    }, [compact, listLayout]);
 
     const { scrollYProgress } = useScroll({
         target: containerRef,
@@ -382,45 +520,165 @@ export function Projects() {
     // About re-wrote all six cards' transforms every frame for content nobody could see. This
     // mirror only tracks while the section is near the viewport, so off-screen the cards go quiet.
     const gatedProgress = useMotionValue(0);
+    const progress = gatedProgress;
+    const readCompactProgress = () => {
+        const host = containerRef.current;
+        const stage = stageRef.current;
+        if (!host || !stage) return 0;
+        const rect = host.getBoundingClientRect();
+        return compactScrollProgress(compactCorridorFraction(rect.top, rect.height, stage.clientHeight), projects.length);
+    };
     const isNearRef = useRef(false);
+    const [access, setAccess] = useState(() => projectOrbitAccess(0, projects.length, config.turns, compact));
+    const accessRef = useRef(access);
+
+    const syncAccess = (value: number) => {
+        const next = projectOrbitAccess(value, projects.length, config.turns, compact);
+        if (next.frontMask === accessRef.current.frontMask && next.primary === accessRef.current.primary && next.stackKey === accessRef.current.stackKey) return;
+        const focused = document.activeElement?.closest<HTMLElement>("[data-vortex-index]");
+        if (focused && (compact ? next.primary !== Number(focused.dataset.vortexIndex) : !(next.frontMask & (1 << Number(focused.dataset.vortexIndex))))) {
+            browseRef.current?.focus({ preventScroll: true });
+        }
+        accessRef.current = next;
+        setAccess(next);
+    };
+    useMotionValueEvent(progress, "change", syncAccess);
+
+    useEffect(() => {
+        if (!listLayout) gatedProgress.set(compact ? readCompactProgress() : scrollYProgress.get());
+        syncAccess(progress.get());
+        // The subscription above handles subsequent scroll frames.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [compact, listLayout, naturalList, progress]);
 
     useMotionValueEvent(scrollYProgress, "change", (value) => {
-        if (isNearRef.current) gatedProgress.set(value);
+        if (!compact && isNearRef.current && !listLayout) gatedProgress.set(value);
     });
 
     useEffect(() => {
         const element = containerRef.current;
-        // NOTE: the gate now runs on phones too. It used to bail out on mobile because the mobile
-        // branch was a static list with nothing to drive; the phone runs the vortex now, so it
-        // needs the gate more than desktop does, not less.
-        if (!element || isMobileLayout || prefersReducedMotion) return;
+        if (!element || listLayout) return;
+        let raf = 0;
+        let active = true, observing = false, resizeActive = false;
+        let observer: IntersectionObserver | null = null;
+        let resize: ResizeObserver | null = null;
+        const resync = () => gatedProgress.set(compact ? readCompactProgress() : scrollYProgress.get());
+        // A direct phone scroll can reach the pinned corridor before the
+        // asynchronous observer reports proximity (especially on cold boot
+        // or after a layout/toolbar shift). Measure the top-level lazy
+        // wrapper, not a hidden child that could force offscreen layout.
+        const proximityElement = element.closest?.(".lazy-section-projects") ?? element;
+        const measureNearby = () => {
+            const rect = proximityElement.getBoundingClientRect();
+            return rect.bottom >= -600 && rect.top <= window.innerHeight + 600;
+        };
+        const queue = () => {
+            if (!active || raf || (!compact && observing && !isNearRef.current)) return;
+            raf = requestAnimationFrame(() => {
+                raf = 0;
+                if (!active) return;
+                // Native scroll, not a delayed/stale IO notification or
+                // optional easing loop, controls the compact foreground.
+                // Do not write any of the six motion values when still far
+                // away; coalesce one cheap wrapper read per native frame.
+                if (compact || !observing) isNearRef.current = measureNearby();
+                if (isNearRef.current) resync();
+            });
+        };
+        // On a phone, use live sticky geometry on every native scroll frame.
+        // Framer's cached document offset can lag a viewport/orientation change;
+        // this direct measurement eliminates that one-frame stale-card race.
+        // It changes no scroll position and cancels no touch or wheel event.
+        if (compact && typeof ResizeObserver === "function") {
+            try {
+                resize = new ResizeObserver(() => { if (resizeActive) queue(); });
+                resize.observe(element);
+                if (stageRef.current) resize.observe(stageRef.current);
+                if (document.body) resize.observe(document.body);
+                resizeActive = true;
+            } catch {
+                resizeActive = false;
+                try { resize?.disconnect(); } catch { /* Observer unavailable. */ }
+                resize = null;
+            }
+        }
+        if (typeof IntersectionObserver === "function") {
+            try {
+                observer = new IntersectionObserver(([entry]) => {
+                    if (!active || !observing || !entry) return;
+                    isNearRef.current = entry.isIntersecting;
+                    // Resume with the actual page position; no wrapping or autoplay.
+                    if (entry.isIntersecting) resync();
+                }, { rootMargin: "600px 0px" });
+                observing = true;
+                observer.observe(element);
+            } catch {
+                observing = false;
+                try { observer?.disconnect(); } catch { /* Observer unavailable. */ }
+                observer = null;
+            }
+        }
+        // The compact corridor always uses native scroll. A desktop whose
+        // observer fails also gets the same cheap, coalesced proximity check
+        // and never loses the six project states or traps page navigation.
+        const nativeFallback = compact || !observing;
+        if (nativeFallback) {
+            window.addEventListener("scroll", queue, { passive: true });
+            window.addEventListener("resize", queue, { passive: true });
+        }
+        if (!observing) {
+            isNearRef.current = measureNearby();
+            if (isNearRef.current) resync();
+        }
+        return () => {
+            active = observing = resizeActive = false;
+            isNearRef.current = false;
+            if (raf) cancelAnimationFrame(raf);
+            if (nativeFallback) {
+                window.removeEventListener("scroll", queue);
+                window.removeEventListener("resize", queue);
+            }
+            try { observer?.disconnect(); } catch { /* Observer unavailable. */ }
+            try { resize?.disconnect(); } catch { /* Observer unavailable. */ }
+        };
+        // compact determines the progress mapping; listLayout determines admission.
+    }, [gatedProgress, scrollYProgress, listLayout, compact]);
 
-        const observer = new IntersectionObserver(
-            ([entry]) => {
-                isNearRef.current = entry.isIntersecting;
-                // Resync on entry so the vortex never animates in from a stale position.
-                if (entry.isIntersecting) gatedProgress.set(scrollYProgress.get());
-            },
-            { rootMargin: "600px 0px" }
-        );
-        observer.observe(element);
-        return () => observer.disconnect();
-    }, [gatedProgress, scrollYProgress, isMobileLayout, prefersReducedMotion]);
+    const inspectProject = (index: number) => {
+        if (compact) return;
+        const host = containerRef.current;
+        if (!host) return;
+        const rect = host.getBoundingClientRect();
+        const travel = Math.max(0, rect.height - window.innerHeight);
+        window.scrollTo({ top: window.scrollY + rect.top + projectFocusProgress(index, projects.length) * travel,
+            behavior: prefersReducedMotion ? "auto" : "smooth" });
+    };
 
-    if (isMobileLayout || prefersReducedMotion) {
+    const viewList = () => {
+        setArchiveFallback(true);
+        requestAnimationFrame(() => archiveHeadingRef.current?.focus());
+    };
+
+    if (listLayout) {
         return (
             <section ref={containerRef} className="w-full relative bg-[#06090F] min-h-screen py-20 sm:py-28 overflow-hidden">
                 <div className="relative z-10 text-center w-full px-4 mb-10 pointer-events-none">
-                    <h2 className="text-4xl font-bold text-white tracking-tight mb-3">
+                    <h2 ref={archiveHeadingRef} tabIndex={-1} className="text-4xl font-bold text-white tracking-tight mb-3">
                         Selected <span className="text-gradient-display">Projects</span>
                     </h2>
                     <p className="text-neutral-400 max-w-lg mx-auto text-sm">
                         Things I&apos;ve designed, built and shipped
                     </p>
+                    {archiveFallback && !naturalList && (
+                        <button type="button" onClick={() => { setArchiveFallback(false); restoreGalleryFocus(false); }}
+                            className="pointer-events-auto mt-2 min-h-11 px-3 text-xs text-neutral-300 underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70">
+                            Back to animated gallery
+                        </button>
+                    )}
                 </div>
                 <div className="relative z-10 max-w-2xl mx-auto px-4 space-y-6">
                     {projects.map((project, index) => (
-                        <NarrativeProjectCard key={index} {...project} />
+                        <NarrativeProjectCard key={index} {...project} position={index + 1} total={projects.length} revealImmediately={naturalList || archiveFallback} />
                     ))}
                 </div>
             </section>
@@ -428,23 +686,41 @@ export function Projects() {
     }
 
     return (
-        // 400vh is load-bearing: it must stay in step with `minHeight` on the Projects
-        // DeferredSection in app/page.tsx and with `.lazy-section-projects`'s
-        // contain-intrinsic-size in globals.css, or scroll geometry gets revised late.
-        <section ref={containerRef} className="w-full relative bg-[#06090F] h-[400vh]">
-            <div className="sticky [position:-webkit-sticky] top-0 h-[100svh] md:h-screen w-full overflow-hidden">
+        // Keep the cold placeholder and measured sticky corridor in sync.
+        // The desktop corridor and its focus points are unchanged.
+        <section ref={containerRef} className={compact ? "w-full relative bg-[#06090F] orbit-compact-section" : "w-full relative bg-[#06090F] h-[400vh]"}>
+            <div ref={stageRef} className={compact ? "orbit-viewport orbit-compact-stage sticky [position:-webkit-sticky] top-0 w-full" : "orbit-viewport sticky [position:-webkit-sticky] top-0 h-[100svh] md:h-screen w-full"}>
                 <div className="absolute inset-0 pointer-events-none" style={{ zIndex: 0 }}>
                     <ParticleNebula />
                 </div>
 
-                {/* The 3D stage. `preserve-3d` is what makes the browser depth-sort the cards by
-                    their real Z as they orbit, which is why no card here sets a z-index. The
-                    previous orbital build drove z-index from a motion value and the constant
-                    re-sorting showed up in traces as a long Layerize; sorting in 3D costs nothing
-                    per frame, and it stays correct through the whole revolution for free. */}
+                {/* Resting desktop and mobile heading positions are unchanged.
+                    When the original global navigation reappears, the heading
+                    clears its measured strip while the 3D scene and progress
+                    stay pinned at the same document position. */}
+                <div className="orbit-heading absolute top-8 md:top-12 left-1/2 -translate-x-1/2 text-center w-full px-4 pointer-events-none" style={{ zIndex: 110 }}>
+                    <h2 className="relative text-3xl md:text-5xl font-bold text-white tracking-tight drop-shadow-[0_2px_24px_rgba(0,0,0,0.95)]">
+                        <span className="absolute left-1/2 top-1/2 -z-10 h-[240%] w-[150%] -translate-x-1/2 -translate-y-1/2 rounded-[50%] bg-[#06090F]/85 blur-2xl" aria-hidden="true" />
+                        Selected <span className="text-gradient-display">Projects</span>
+                    </h2>
+                    <div className={compact ? "orbit-utility-row" : "contents"}>
+                    <button ref={browseRef} type="button" aria-haspopup="dialog" aria-controls={dialogId}
+                        onClick={openArchive}
+                        className="orbit-archive-link pointer-events-auto mt-1.5 min-h-11 px-3 rounded-full text-xs font-medium text-neutral-300 drop-shadow-[0_1px_8px_rgba(0,0,0,0.95)] underline decoration-white/40 underline-offset-4 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70"
+                    >
+                        <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.2"><path d="m2 5 6-3 6 3-6 3zM2 8l6 3 6-3M2 11l6 3 6-3"/></svg>Read all project details
+                    </button>
+                    {compact && <button type="button" onClick={viewList}
+                        className="orbit-list-link pointer-events-auto ml-1 min-h-11 px-2 rounded-full text-xs text-neutral-300 underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70">View as list</button>}
+                    </div>
+                </div>
+
+                {/* Each slab shares the same full-viewport perspective and pivot. Its six
+                    faces still exist in 3D, but physically separate slabs cannot bisect
+                    one another’s labels. Discrete depth crossings update stacking. */}
                 <div
-                    className="absolute inset-0 w-full h-full"
-                    style={{ perspective: `${config.perspective}px`, transformStyle: "preserve-3d", zIndex: 1 }}
+                    className={compact ? "orbit-compact-track absolute inset-0 w-full h-full" : "absolute inset-0 w-full h-full"}
+                    style={{ zIndex: 1 }}
                 >
                     {projects.map((project, index) => (
                         <VortexCard
@@ -452,30 +728,50 @@ export function Projects() {
                             project={project}
                             index={index}
                             total={projects.length}
-                            progress={gatedProgress}
+                            progress={progress}
                             config={config}
                             viewportH={viewportH}
+                            front={compact ? access.primary === index : Boolean(access.frontMask & (1 << index))}
+                            foreground={access.primary === index}
+                            stackLayer={access.layers[index]}
+                            compact={compact}
                         />
                     ))}
                 </div>
-
-                {/* top-8 / md:top-12 — the height this section shipped with, and the right one.
-                    An earlier pass pushed this down to top-24 to avoid the floating nav, but that
-                    collision does not actually occur: FloatingNavbar only reveals on UPWARD scroll
-                    (its visibility is gated on `direction < 0`), so it is hidden the whole time you
-                    are scrolling down through this section. Guarding against it cost real layout
-                    space for nothing.
-
-                    Panels climbing past the heading are handled by the scrim instead of by
-                    position: a soft elliptical plate of page background that keeps the text
-                    readable when a bright card passes behind, without drawing a visible box. */}
-                <div className="absolute top-8 md:top-12 left-1/2 -translate-x-1/2 text-center w-full px-4 pointer-events-none" style={{ zIndex: 110 }}>
-                    <h2 className="relative text-3xl md:text-5xl font-bold text-white tracking-tight drop-shadow-[0_2px_24px_rgba(0,0,0,0.95)]">
-                        <span className="absolute left-1/2 top-1/2 -z-10 h-[240%] w-[150%] -translate-x-1/2 -translate-y-1/2 rounded-[50%] bg-[#06090F]/85 blur-2xl" aria-hidden="true" />
-                        Selected <span className="text-gradient-display">Projects</span>
-                    </h2>
-                </div>
+                {compact ? (
+                    <div className="orbit-scroll-guide" aria-hidden="true" data-active-project={access.primary}>
+                        <span className="orbit-counter">{String(Math.max(0, access.primary) + 1).padStart(2, "0")}<i>/</i>{String(projects.length).padStart(2, "0")}</span>
+                        <span>{access.primary === projects.length - 1 ? "Continue to contact" : "Scroll to explore"}</span>
+                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" width="15" height="15"><path d="M8 2v11m-4-4 4 4 4-4"/></svg>
+                    </div>
+                ) : (
+                    <nav className="orbit-index" aria-label="Select a project in the orbital gallery">
+                        <span className="orbit-counter" aria-hidden="true">{String(Math.max(0, access.primary) + 1).padStart(2, "0")}<i>/</i>{String(projects.length).padStart(2, "0")}</span>
+                        <div className="orbit-index-buttons">
+                            {projects.map((project, index) => <button key={project.title} type="button"
+                                aria-label={`Show ${project.title} in the orbit`} title={project.title}
+                                aria-current={access.primary === index ? "true" : undefined}
+                                onClick={() => inspectProject(index)}><span aria-hidden="true" /></button>)}
+                        </div>
+                    </nav>
+                )}
             </div>
+            <dialog ref={dialogRef} id={dialogId} aria-labelledby={dialogTitleId} onClose={closeArchive}
+                data-lenis-prevent="" className="fixed inset-0 m-auto w-[min(94vw,760px)] max-h-[88dvh] overflow-y-auto overscroll-contain rounded-2xl border border-white/15 bg-[#06090F] p-0 text-white shadow-2xl backdrop:bg-black/70">
+                <div className="sticky top-0 z-40 flex items-center justify-between gap-3 border-b border-white/10 bg-[#06090F] px-4 py-3 sm:px-6">
+                    <h2 id={dialogTitleId} className="text-lg sm:text-xl font-semibold">Project details</h2>
+                    <button type="button" onClick={() => dialogRef.current?.close()} className="min-h-11 shrink-0 rounded-full px-3 text-sm text-neutral-300 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70">
+                        Close
+                    </button>
+                </div>
+                {archiveVisible && (
+                    <div className="space-y-6 p-4 sm:p-6">
+                        {projects.map((project, index) => (
+                            <NarrativeProjectCard key={project.title} {...project} position={index + 1} total={projects.length} revealImmediately expandDetails />
+                        ))}
+                    </div>
+                )}
+            </dialog>
         </section>
     );
 }
